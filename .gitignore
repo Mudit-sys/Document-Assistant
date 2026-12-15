@@ -1,4 +1,10 @@
 .env
+auth.sqlite3
+auth.sqlite3-shm
+auth.sqlite3-wal
 __pycache__/
 .DS_Store
+node_modules/
+graphify-out/
+.graphify_python
 

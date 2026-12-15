@@ -1,65 +1,142 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-const TypewriterMessage = ({ msgObj, onComplete }) => {
-  const [displayedText, setDisplayedText] = useState("");
+const remarkBrToBreak = () => (tree) => {
+  const convertBreaks = (node) => {
+    if (!node.children) return;
+
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "html" || !/<br\s*\/?\s*>/i.test(child.value)) {
+        convertBreaks(child);
+        return [child];
+      }
+
+      return child.value.split(/(<br\s*\/?\s*>)/gi).flatMap((part) => {
+        if (/^<br\s*\/?\s*>$/i.test(part)) return [{ type: "break" }];
+        return part ? [{ type: "html", value: part }] : [];
+      });
+    });
+  };
+
+  convertBreaks(tree);
+};
+
+const markdownPlugins = [remarkGfm, remarkBrToBreak];
+
+const TypewriterMessage = ({
+  msgObj,
+  animate,
+  followLatestRef,
+  onAnimationStart,
+  onAnimationComplete,
+}) => {
+  const [displayedText, setDisplayedText] = useState(() =>
+    animate ? "" : msgObj.text,
+  );
   const [isStopped, setIsStopped] = useState(false);
   const typeRef = useRef(null);
-  
+  const animateOnMountRef = useRef(animate);
+  const animationStartNotifiedRef = useRef(false);
+  const onAnimationStartRef = useRef(onAnimationStart);
+  const onAnimationCompleteRef = useRef(onAnimationComplete);
+
   useEffect(() => {
+    onAnimationStartRef.current = onAnimationStart;
+    onAnimationCompleteRef.current = onAnimationComplete;
+  }, [onAnimationStart, onAnimationComplete]);
+
+  const scrollIfNeeded = useCallback(() => {
+    const container = typeRef.current?.closest(".messages-container");
+    if (!container || !followLatestRef?.current) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "auto" });
+  }, [followLatestRef]);
+
+  useEffect(() => {
+    if (!animateOnMountRef.current) {
+      setDisplayedText(msgObj.text);
+      return;
+    }
     if (isStopped) return;
-    
+
+    if (!animationStartNotifiedRef.current) {
+      animationStartNotifiedRef.current = true;
+      onAnimationStartRef.current?.();
+    }
     let currentText = "";
     let i = 0;
-    
-    setDisplayedText("");
-    
+
     const interval = setInterval(() => {
-       if (i < msgObj.text.length) {
-         currentText += msgObj.text.charAt(i);
-         setDisplayedText(currentText);
-         
-         if(typeRef.current) typeRef.current.scrollIntoView({ behavior: "auto", block: "nearest" });
-         i++;
-       } else {
-         clearInterval(interval);
-         if (onComplete) onComplete();
-       }
-    }, 15);
+      if (i < msgObj.text.length) {
+        currentText += msgObj.text.charAt(i);
+        setDisplayedText(currentText);
+        scrollIfNeeded();
+        i++;
+      } else {
+        clearInterval(interval);
+        scrollIfNeeded();
+        onAnimationCompleteRef.current?.(msgObj.id);
+      }
+    }, 6);
     return () => clearInterval(interval);
-  }, [msgObj.text, isStopped]);
+  }, [isStopped, msgObj.id, msgObj.text, scrollIfNeeded]);
 
   const isDone = displayedText.length === msgObj.text.length || isStopped;
-
   return (
-    <div ref={typeRef}>
-       <p style={{ whiteSpace: "pre-wrap" }}>
-         {displayedText}{(displayedText.length < msgObj.text.length && !isStopped) ? " █" : ""}
-       </p>
-       
-       {!isDone && (
-         <button 
-           onClick={() => { setIsStopped(true); if (onComplete) onComplete(); }}
-           style={{ marginTop: '10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.2)', color: 'var(--text-secondary)', borderRadius: '10px', padding: '4px 12px', fontSize: '0.75rem', cursor: 'pointer', transition: 'all 0.2s' }}
-           onMouseOver={(e) => { e.target.style.color = 'white'; e.target.style.background = 'rgba(255,255,255,0.1)'; }}
-           onMouseOut={(e) => { e.target.style.color = 'var(--text-secondary)'; e.target.style.background = 'rgba(255,255,255,0.05)'; }}
-         >
-           🛑 Stop Generation
-         </button>
-       )}
-       
-       {isDone && msgObj.sources && msgObj.sources.length > 0 && (
-         <details className="citation-box" style={{ marginTop: '15px' }}>
-           <summary>📄 View Source Citations</summary>
-           <div className="citation-content">
-             {msgObj.sources.map((s, idx) => (
-               <div key={idx} className="source-item">
-                 <strong>Source {idx + 1}: {s.source_file} (Page {s.page})</strong>
-                 <p className="source-snippet">"{s.page_content}"</p>
-               </div>
-             ))}
-           </div>
-         </details>
-       )}
+    <div ref={typeRef} className="markdown-content">
+      <ReactMarkdown remarkPlugins={markdownPlugins}>
+        {displayedText}
+      </ReactMarkdown>
+      {displayedText.length < msgObj.text.length && !isStopped && (
+        <span className="typing-cursor">█</span>
+      )}
+
+      {!isDone && (
+        <button
+          onClick={() => {
+            setIsStopped(true);
+            setDisplayedText(msgObj.text);
+            onAnimationCompleteRef.current?.(msgObj.id);
+          }}
+          style={{
+            marginTop: "10px",
+            background: "rgba(255,255,255,0.05)",
+            border: "1px solid rgba(255,255,255,0.2)",
+            color: "var(--text-secondary)",
+            borderRadius: "10px",
+            padding: "4px 12px",
+            fontSize: "0.75rem",
+            cursor: "pointer",
+            transition: "all 0.2s",
+          }}
+          onMouseOver={(e) => {
+            e.target.style.color = "white";
+            e.target.style.background = "rgba(255,255,255,0.1)";
+          }}
+          onMouseOut={(e) => {
+            e.target.style.color = "var(--text-secondary)";
+            e.target.style.background = "rgba(255,255,255,0.05)";
+          }}
+        >
+          🛑 Stop Generation
+        </button>
+      )}
+
+      {isDone && msgObj.sources && msgObj.sources.length > 0 && (
+        <details className="citation-box" style={{ marginTop: "15px" }}>
+          <summary>📄 View Source Citations</summary>
+          <div className="citation-content">
+            {msgObj.sources.map((s, idx) => (
+              <div key={idx} className="source-item">
+                <strong>
+                  Source {idx + 1}: {s.source_file} (Page {s.page})
+                </strong>
+                <p className="source-snippet">"{s.page_content}"</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 };

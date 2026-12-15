@@ -1,41 +1,48 @@
 # Enterprise GenAI Research Assistant (Multi-Modal RAG Platform)
 
 ## Project Overview
+
 This repository contains a production-grade, advanced **GenAI Research Assistant** built for complex academic literature review and multi-modal analysis. Moving far beyond standard text-based retrieval, this system leverages a fully custom **Retrieval-Augmented Generation (RAG)** architecture with integrated audio, visual, and autonomous agent capabilities.
 
 The platform is meticulously engineered to prevent LLM hallucinations by grounding every answer in verified data, making it a critical tool for researchers, scientists, and academics.
 
-##  Breakthrough Features
+## Breakthrough Features
+
 We have completely overhauled the standard RAG pipeline to introduce state-of-the-art enterprise features:
 
-*    Autonomous Voice Loop: A zero-UI, completely hands-free continuous voice conversation engine (Speech-to-Text -> LLM Inference -> Text-to-Speech -> Mic Triggering). 
-*    LLaVA Vision Protocol: Integrated with `llama-3.2-11b-vision` to ingest and mathematically analyze screenshots of complex academic charts, graphs, and diagrams.
-*    Explicit Web-Search Agent: A toggleable fallback agent mode that physically bypasses the FAISS memory banks to perform live, real-time internet queries via `duckduckgo-search`.
-*    YouTube & Web Scraper Ingestion: Dynamically rip and inject mathematical YouTube transcripts (`youtube-transcript-api`) or HTML website structures (`BeautifulSoup`) straight into the vector space.
-*    Role-Based Access Control (RBAC): Strict security tiering separating Admin (Write/Wipe Access) and Guest (Read/Chat) roles, mapped to fully decoupled LocalStorage session states.
-*    Universal Theme Engine: A stunning React UI powered by raw CSS variables supporting **OLED Dark**, **Glassmorphism**, and **Clinical White** environments.
-*    Auto-Titling Llama-3 Engine: A background pipeline automatically parses your first query to dynamically title your chat threads.
+- Voice Dictation: Optional microphone input for composing chat messages, with per-message text-to-speech playback.
+- LLaVA Vision Protocol: Integrated with `llama-3.2-11b-vision` to ingest and mathematically analyze screenshots of complex academic charts, graphs, and diagrams.
+- Explicit Web-Search Agent: A toggleable fallback agent mode that physically bypasses the FAISS memory banks to perform live, real-time internet queries via `duckduckgo-search`.
+- YouTube & Web Scraper Ingestion: Dynamically rip and inject mathematical YouTube transcripts (`youtube-transcript-api`) or HTML website structures (`BeautifulSoup`) straight into the vector space.
+- Role-Based Access Control (RBAC): Strict security tiering separating Admin (Write/Wipe Access) and Guest (Read/Chat) roles, mapped to fully decoupled LocalStorage session states.
+- Universal Theme Engine: A stunning React UI powered by raw CSS variables supporting **OLED Dark**, **Glassmorphism**, and **Clinical White** environments.
+- Auto-Titling Llama-3 Engine: A background pipeline automatically parses your first query to dynamically title your chat threads.
 
-##  Architecture & Tech Stack
+## Architecture & Tech Stack
 
 **Backend (API & AI Inference):**
-*   **FastAPI:** High-performance async Python backend serving JSON-RPC endpoints.
-*   **LangChain (Core & Text Splitters):** Orchestration layer for RAG pipelines.
-*   **FAISS (Facebook AI Similarity Search):** Local vector database for instantaneous sub-millisecond semantic retrieval.
-*   **HuggingFace Embeddings:** Utilizing `sentence-transformers/all-MiniLM-L6-v2` for dense vector space mapping.
-*   **Groq LPU Engine:** Running Meta's `llama-3.1-8b-instant` and `llama-3.2-11b-vision-preview` models at 800+ tokens/second.
+
+- **FastAPI:** High-performance async Python backend serving JSON-RPC endpoints.
+- **LangChain (Core & Text Splitters):** Orchestration layer for RAG pipelines.
+- **FAISS (Facebook AI Similarity Search):** Local vector database for instantaneous sub-millisecond semantic retrieval.
+- **HuggingFace Embeddings:** Utilizing `sentence-transformers/all-MiniLM-L6-v2` for dense vector space mapping.
+- **Groq LPU Engine:** Running Meta's `llama-3.1-8b-instant` and `llama-3.2-11b-vision-preview` models at 800+ tokens/second.
 
 **Frontend (Client UI):**
-*   **React + Vite:** Lightning-fast, HMR-enabled client ecosystem.
-*   **Custom Vanilla CSS:** No Tailwind—just highly optimized, hardware-accelerated CSS animations and grid layouts.
 
-##  Setup & Execution
+- **React + Vite:** Lightning-fast, HMR-enabled client ecosystem.
+- **Custom Vanilla CSS:** No Tailwind—just highly optimized, hardware-accelerated CSS animations and grid layouts.
+
+## Setup & Execution
 
 ### 1. Initialize the Python Backend
+
 The backend manages the heavy AI compute, memory indexing, and web agent routing.
+
 ```bash
-# Set your API Key in your environment or a .env file
+# Set your API key and (optionally) a Groq model available to your account
 export GROQ_API_KEY="your-groq-key"
+export GROQ_MODEL="openai/gpt-oss-20b"
 
 # Install dependencies
 pip install fastapi uvicorn langchain langchain_core langchain_huggingface langchain_text_splitters faiss-cpu sentence-transformers groq langchain-groq youtube-transcript-api duckduckgo-search beautifulsoup4 python-multipart
@@ -45,17 +52,27 @@ python server.py
 ```
 
 ### 2. Launch the React GUI
+
 The frontend handles the Typewriter streaming, Voice Synthesizer, and RBAC authentication.
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Navigate to `http://localhost:5173`. 
-*Login as **admin** to gain full upload/wipe access, or select **Access as Guest** to interact strictly with the predefined context.*
 
-##  The Science: RAG Implementation
+Navigate to `http://localhost:5173`. Use **Log in** or **Sign up** in the sidebar to access an account, or continue as a guest. Accounts currently identify the user but do not provide separate chat storage or restrict the existing API endpoints.
+
+### Account Storage and Deployment
+
+Sign-up stores usernames and scrypt password hashes in the SQLite database at `auth.sqlite3`. Signed-in chat sessions are stored in the same database and every chat read/update/delete is scoped to its owner; guest chat history stays in the browser. The database file is excluded from Git. On a hosted deployment, set `AUTH_DB_PATH` to a file on a persistent disk so accounts and chats survive redeploys.
+
+The default frontend origins are `http://localhost:5173` and `http://127.0.0.1:5173`. Set `FRONTEND_ORIGINS` to a comma-separated allowlist for production. HTTPS deployments should set `AUTH_COOKIE_SECURE=true`. If the frontend and API are on different sites, also set `AUTH_COOKIE_SAMESITE=none`; this requires HTTPS and secure cookies.
+
+## The Science: RAG Implementation
+
 This architecture is originally inspired by:
+
 > **"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"** (Lewis et al., NeurIPS 2020)
 
 By combining **parametric memory** (the pre-trained weights of Llama 3) with **non-parametric memory** (our FAISS dynamic vector database), the system actively forces the LLM to read its own retrieved source texts before speaking. If the answer does not exist mathematically within the vector constraints, the system is instructed to explicitly refuse to answer, guaranteeing zero hallucinations during PDF queries.

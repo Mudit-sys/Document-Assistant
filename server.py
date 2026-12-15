@@ -1,6 +1,17 @@
+import asyncio
+import base64
+import hashlib
+import hmac
 import os
+import re
+import secrets
+import sqlite3
 import shutil
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+import time
+import json
+import uuid
+from contextlib import contextmanager
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -12,19 +23,44 @@ from vector_store import create_vector_store
 
 load_dotenv()
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+AUTH_DB_PATH = os.getenv("AUTH_DB_PATH", os.path.join(BASE_DIR, "auth.sqlite3"))
+ALLOWED_FRONTEND_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "lax").lower()
+AUTH_COOKIE_SECURE = os.getenv(
+    "AUTH_COOKIE_SECURE", "true" if os.getenv("RENDER") else "false"
+).lower() in {"1", "true", "yes", "on"}
+if AUTH_COOKIE_SAMESITE not in {"lax", "strict", "none"}:
+    raise RuntimeError("AUTH_COOKIE_SAMESITE must be lax, strict, or none")
+if AUTH_COOKIE_SAMESITE == "none" and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("AUTH_COOKIE_SECURE must be true when SameSite=None")
+
 app = FastAPI(title="Dynamic RAG AI Server")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
-    allow_credentials=False,
+    allow_origins=ALLOWED_FRONTEND_ORIGINS,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "faiss_index")
 DATASET_DIR = os.path.join(BASE_DIR, "dataset")
+AUTH_SESSION_COOKIE = "paper_assistant_session"
+AUTH_SESSION_TTL = 60 * 60 * 24 * 7
+SCRYPT_N = 2**14
+SCRYPT_R = 8
+SCRYPT_P = 1
+SCRYPT_KEY_LENGTH = 64
+SCRYPT_MAX_MEMORY = 64 * 1024 * 1024
 
 import time
 START_TIME = time.time()
@@ -59,6 +95,341 @@ class ChatRequest(BaseModel):
 
 class TitleRequest(BaseModel):
     query: str
+
+class AuthCredentials(BaseModel):
+    username: str
+    password: str
+
+class SignupCredentials(AuthCredentials):
+    confirm_password: str
+
+class ChatSessionCreate(BaseModel):
+    name: str = "New Chat"
+    messages: list[dict]
+
+class ChatSessionUpdate(BaseModel):
+    name: str
+    messages: list[dict]
+
+@contextmanager
+def auth_database():
+    os.makedirs(os.path.dirname(os.path.abspath(AUTH_DB_PATH)), exist_ok=True)
+    connection = sqlite3.connect(AUTH_DB_PATH, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+def initialize_auth_database():
+    with auth_database() as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS auth_sessions_expiry
+                ON auth_sessions(expires_at);
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id TEXT PRIMARY KEY,
+                owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                messages TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS chat_sessions_owner_updated
+                ON chat_sessions(owner_user_id, updated_at DESC);
+            """
+        )
+        connection.execute(
+            "DELETE FROM auth_sessions WHERE expires_at <= ?", (int(time.time()),)
+        )
+    if os.name != "nt":
+        os.chmod(AUTH_DB_PATH, 0o600)
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=SCRYPT_N,
+        r=SCRYPT_R,
+        p=SCRYPT_P,
+        dklen=SCRYPT_KEY_LENGTH,
+        maxmem=SCRYPT_MAX_MEMORY,
+    )
+    salt_text = base64.urlsafe_b64encode(salt).decode("ascii").rstrip("=")
+    digest_text = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    return f"scrypt${salt_text}${digest_text}"
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    try:
+        algorithm, salt_text, digest_text = encoded_hash.split("$", 2)
+        if algorithm != "scrypt":
+            return False
+        salt = base64.urlsafe_b64decode(salt_text + "=" * (-len(salt_text) % 4))
+        expected = base64.urlsafe_b64decode(
+            digest_text + "=" * (-len(digest_text) % 4)
+        )
+        actual = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=SCRYPT_N,
+            r=SCRYPT_R,
+            p=SCRYPT_P,
+            dklen=SCRYPT_KEY_LENGTH,
+            maxmem=SCRYPT_MAX_MEMORY,
+        )
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+def validate_auth_origin(request: Request):
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") not in ALLOWED_FRONTEND_ORIGINS:
+        raise HTTPException(status_code=403, detail="Origin is not allowed")
+
+def require_authenticated_user(request: Request):
+    token = request.cookies.get(AUTH_SESSION_COOKIE)
+    if not token:
+        raise HTTPException(status_code=401, detail="Please log in to access chats.")
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with auth_database() as connection:
+        user = connection.execute(
+            """
+            SELECT users.id, users.username FROM auth_sessions
+            JOIN users ON users.id = auth_sessions.user_id
+            WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ?
+            """,
+            (token_hash, int(time.time())),
+        ).fetchone()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please log in to access chats.")
+    return user
+
+def set_auth_session(user_id: int, request: Request, response: Response):
+    previous_token = request.cookies.get(AUTH_SESSION_COOKIE)
+    if previous_token:
+        previous_hash = hashlib.sha256(previous_token.encode("ascii", errors="ignore")).hexdigest()
+        with auth_database() as connection:
+            connection.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?", (previous_hash,)
+            )
+
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    now = int(time.time())
+    with auth_database() as connection:
+        connection.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, expires_at, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (token_hash, user_id, now + AUTH_SESSION_TTL, now),
+        )
+    response.set_cookie(
+        AUTH_SESSION_COOKIE,
+        token,
+        max_age=AUTH_SESSION_TTL,
+        path="/api",
+        httponly=True,
+        secure=AUTH_COOKIE_SECURE,
+        samesite=AUTH_COOKIE_SAMESITE,
+    )
+
+def clear_auth_session(response: Response):
+    response.delete_cookie(
+        AUTH_SESSION_COOKIE,
+        path="/api",
+        httponly=True,
+        secure=AUTH_COOKIE_SECURE,
+        samesite=AUTH_COOKIE_SAMESITE,
+    )
+
+@app.post("/api/auth/signup", status_code=201)
+async def signup(credentials: SignupCredentials, request: Request, response: Response):
+    validate_auth_origin(request)
+    username = credentials.username.strip().lower()
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{3,32}", username, flags=re.ASCII):
+        raise HTTPException(
+            status_code=422,
+            detail="Username must be 3-32 characters using letters, numbers, '.', '_' or '-'.",
+        )
+    if not 12 <= len(credentials.password) <= 128:
+        raise HTTPException(
+            status_code=422, detail="Password must be between 12 and 128 characters."
+        )
+    if credentials.password != credentials.confirm_password:
+        raise HTTPException(status_code=422, detail="Passwords do not match.")
+
+    initialize_auth_database()
+    password_hash = await asyncio.to_thread(hash_password, credentials.password)
+    now = int(time.time())
+    try:
+        with auth_database() as connection:
+            cursor = connection.execute(
+                "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+                (username, password_hash, now),
+            )
+            user_id = cursor.lastrowid
+    except sqlite3.IntegrityError:
+        with auth_database() as connection:
+            existing_user = connection.execute(
+                "SELECT password_hash FROM users WHERE username = ?", (username,)
+            ).fetchone()
+        if existing_user and await asyncio.to_thread(
+            verify_password, credentials.password, existing_user["password_hash"]
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This account already exists. Please log in instead.",
+            )
+        raise HTTPException(status_code=409, detail="That username is already in use.")
+
+    set_auth_session(user_id, request, response)
+    return {"user": {"username": username}}
+
+@app.post("/api/auth/login")
+async def login(credentials: AuthCredentials, request: Request, response: Response):
+    validate_auth_origin(request)
+    username = credentials.username.strip().lower()
+    initialize_auth_database()
+    with auth_database() as connection:
+        user = connection.execute(
+            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+
+    if user is None:
+        await asyncio.to_thread(hash_password, credentials.password)
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    if not await asyncio.to_thread(
+        verify_password, credentials.password, user["password_hash"]
+    ):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+    set_auth_session(user["id"], request, response)
+    return {"user": {"username": user["username"]}}
+
+@app.get("/api/auth/me")
+async def current_user(request: Request, response: Response):
+    initialize_auth_database()
+    token = request.cookies.get(AUTH_SESSION_COOKIE)
+    if not token:
+        return {"user": None}
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with auth_database() as connection:
+        user = connection.execute(
+            """
+            SELECT users.username FROM auth_sessions
+            JOIN users ON users.id = auth_sessions.user_id
+            WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ?
+            """,
+            (token_hash, int(time.time())),
+        ).fetchone()
+    if user is None:
+        clear_auth_session(response)
+        return {"user": None}
+    return {"user": {"username": user["username"]}}
+
+@app.post("/api/auth/logout")
+async def logout(request: Request, response: Response):
+    validate_auth_origin(request)
+    initialize_auth_database()
+    token = request.cookies.get(AUTH_SESSION_COOKIE)
+    if token:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with auth_database() as connection:
+            connection.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,)
+            )
+    clear_auth_session(response)
+    return {"success": True}
+
+@app.get("/api/chats")
+async def list_chats(request: Request):
+    user = require_authenticated_user(request)
+    with auth_database() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, name, messages FROM chat_sessions
+            WHERE owner_user_id = ? ORDER BY updated_at DESC
+            """,
+            (user["id"],),
+        ).fetchall()
+    return {
+        "sessions": [
+            {"id": row["id"], "name": row["name"], "messages": json.loads(row["messages"])}
+            for row in rows
+        ]
+    }
+
+@app.post("/api/chats", status_code=201)
+async def create_chat(chat: ChatSessionCreate, request: Request):
+    validate_auth_origin(request)
+    user = require_authenticated_user(request)
+    session_id = uuid.uuid4().hex
+    now = int(time.time())
+    name = chat.name.strip()[:100] or "New Chat"
+    messages = json.dumps(chat.messages, ensure_ascii=False)
+    with auth_database() as connection:
+        connection.execute(
+            """
+            INSERT INTO chat_sessions (id, owner_user_id, name, messages, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (session_id, user["id"], name, messages, now, now),
+        )
+    return {"id": session_id, "name": name, "messages": chat.messages}
+
+@app.put("/api/chats/{session_id}")
+async def update_chat(session_id: str, chat: ChatSessionUpdate, request: Request):
+    validate_auth_origin(request)
+    user = require_authenticated_user(request)
+    with auth_database() as connection:
+        result = connection.execute(
+            """
+            UPDATE chat_sessions SET name = ?, messages = ?, updated_at = ?
+            WHERE id = ? AND owner_user_id = ?
+            """,
+            (
+                chat.name.strip()[:100] or "New Chat",
+                json.dumps(chat.messages, ensure_ascii=False),
+                int(time.time()),
+                session_id,
+                user["id"],
+            ),
+        )
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {"success": True}
+
+@app.delete("/api/chats/{session_id}")
+async def delete_chat(session_id: str, request: Request):
+    validate_auth_origin(request)
+    user = require_authenticated_user(request)
+    with auth_database() as connection:
+        result = connection.execute(
+            "DELETE FROM chat_sessions WHERE id = ? AND owner_user_id = ?",
+            (session_id, user["id"]),
+        )
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {"success": True}
 
 @app.get("/api/metrics")
 async def get_metrics():
@@ -130,7 +501,7 @@ async def upload_document(file: UploadFile = File(...)):
             if combined_text.strip():
                 from shared_resources import get_llm
                 from langchain_core.prompts import PromptTemplate
-                llm_summarizer = get_llm(model_name="llama-3.1-8b-instant", temperature=0.2)
+                llm_summarizer = get_llm(temperature=0.2)
                 summary_prompt = PromptTemplate.from_template(
                     "You are an expert document analyst. Read the following excerpts from a newly uploaded document named '{filename}':\n\n{text}\n\nWrite a concise 2-paragraph executive summary capturing the key topics, purpose, and highlights of this document. Make it sound extremely professional and engaging."
                 )
@@ -179,7 +550,7 @@ async def chat_endpoint(request: ChatRequest):
                 web_results = f"DuckDuckGo Search Engine blocked the request (Rate Limit / Connection Error). Unable to fetch live data. Error trace: {str(e)}"
                 
             from shared_resources import get_llm
-            llm = get_llm(model_name="llama-3.1-8b-instant", temperature=0.4)
+            llm = get_llm(temperature=0.4)
             
             lang_instruction = f" You MUST translate your entire answer and output perfectly into {request.language}." if request.language != "English" else ""
             fallback_prompt = PromptTemplate.from_template(
@@ -201,7 +572,11 @@ async def chat_endpoint(request: ChatRequest):
 
         # 📄 STANDARD MULTI-MODAL FAISS PIPELINE
         if not rag_chain:
-            raise HTTPException(status_code=500, detail="The AI brain isn't initialized yet. Please upload a PDF or YouTube link first!")
+            if not os.getenv("GROQ_API_KEY"):
+                detail = "GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server."
+            else:
+                detail = "No document or website has been ingested into the AI brain yet. Paste a website URL, upload a PDF, or add a YouTube link first."
+            raise HTTPException(status_code=503, detail=detail)
     
         # Secretly force the LLM to generate predicted follow-up queries and Translate!
         lang_instruction = f" You MUST translate your entire answer and output perfectly into {request.language}." if request.language != "English" else ""
@@ -230,7 +605,8 @@ async def chat_endpoint(request: ChatRequest):
                 search = DuckDuckGoSearchRun()
                 web_results = search.run(request.query)
                 
-                llm = ChatGroq(temperature=0.4, model_name="llama-3.1-8b-instant")
+                from shared_resources import get_llm
+                llm = get_llm(temperature=0.4)
                 fallback_prompt = PromptTemplate.from_template(
                     "You are an AI. The user asked: '{query}'. Answer this using entirely live internet data: {web_data}\nAfter your answer, append '|||' and 3 short follow-up questions separated by '|||'."
                 )
@@ -265,6 +641,8 @@ async def chat_endpoint(request: ChatRequest):
             "sources": sources,
             "suggestions": suggestions
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -336,6 +714,11 @@ async def wipe_memory():
 @app.post("/api/scrape")
 async def scrape_website(link: str = Form(...)):
     global vector_store, rag_chain
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(
+            status_code=503,
+            detail="GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
+        )
     try:
         import requests
         from bs4 import BeautifulSoup
@@ -420,7 +803,8 @@ async def generate_title(request: TitleRequest):
     try:
         from langchain_groq import ChatGroq
         from langchain_core.prompts import PromptTemplate
-        llm = ChatGroq(temperature=0.7, model_name="llama-3.1-8b-instant")
+        from shared_resources import get_llm
+        llm = get_llm(temperature=0.7)
         prompt = PromptTemplate.from_template("Generate a very short, clever 3-5 word title summarizing this specific chat topic. DO NOT USE QUOTES or extra text. Topic: {query}")
         ans = (prompt | llm).invoke({"query": request.query})
         return {"title": ans.content.strip().replace('"', '')}

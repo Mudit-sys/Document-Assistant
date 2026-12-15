@@ -1,31 +1,28 @@
-import React, { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import Dashboard from './pages/Dashboard';
-import './App.css';
+import React from "react";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
+import Dashboard from "./pages/Dashboard";
+import LoginPage from "./pages/LoginPage";
+import "./App.css";
 
 function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  const handleLogin = (asAdmin) => {
-    setIsAdmin(asAdmin);
-    setIsLoggedIn(true);
-  };
+  // No login system - all users are guest by default with full permissions
+  const isLoggedIn = true;
+  const isAdmin = false; // Guest user
 
   return (
     <Router>
       <Routes>
-        <Route 
-          path="/" 
-          element={
-            <Dashboard 
-              isAdmin={isAdmin} 
-              isLoggedIn={isLoggedIn}
-              setIsLoggedIn={setIsLoggedIn} 
-              handleLogin={handleLogin}
-            />
-          } 
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/"
+          element={<Dashboard isAdmin={isAdmin} isLoggedIn={isLoggedIn} />}
         />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Router>
   );
