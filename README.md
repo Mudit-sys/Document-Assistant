@@ -48,7 +48,7 @@ export GROQ_MODEL="openai/gpt-oss-20b"
 pip install fastapi uvicorn langchain langchain_core langchain_huggingface langchain_text_splitters faiss-cpu sentence-transformers groq langchain-groq youtube-transcript-api duckduckgo-search beautifulsoup4 python-multipart
 
 # Boot the API server
-python server.py
+python -m app.main
 ```
 
 ### 2. Launch the React GUI

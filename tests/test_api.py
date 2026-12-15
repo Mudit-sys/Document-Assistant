@@ -8,33 +8,34 @@ import os
 # Add the parent directory to sys.path so we can import server
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from server import app
-import server
+from app.main import app
+from app import state as app_state
+from app.api import auth as auth_api
 
 client = TestClient(app)
+
 
 @pytest.fixture(autouse=True)
 def mock_brain():
     """Mock the AI brain components to avoid loading heavy models during tests."""
-    with patch("server.ensure_brain_loaded") as mock_ensure:
+    with patch("app.api.ask.brain.ensure_loaded"):
         # Create a mock vector store
         mock_vs = MagicMock()
         mock_vs.index.ntotal = 42
-        server.vector_store = mock_vs
-        
+        app_state.brain.vector_store = mock_vs
+
         # Create a mock rag chain
         mock_rc = MagicMock()
         mock_rc.invoke.return_value = {
             "answer": "This is a mocked answer for testing.|||Follow up 1?|||Follow up 2?|||Follow up 3?",
             "context": [MagicMock(page_content="Mocked context", metadata={"source_file": "mock.pdf", "page": 1})]
         }
-        server.rag_chain = mock_rc
-        
+        app_state.brain.rag_chain = mock_rc
+
         yield
-        
-        # Reset globals after test
-        server.vector_store = None
-        server.rag_chain = None
+
+        # Reset state after test
+        app_state.brain.reset()
 
 def test_health_check():
     """Test the metrics endpoint to ensure the API is up."""
@@ -63,26 +64,20 @@ def test_query_valid_input():
 
 def test_title_generation():
     """Test the title generation endpoint with a mocked LLM response."""
-    with patch("langchain_groq.ChatGroq") as MockChatGroq:
-        mock_llm_instance = MagicMock()
-        MockChatGroq.return_value = mock_llm_instance
-        
-        # Mock the invoke chain
-        mock_chain = MagicMock()
-        mock_chain.invoke.return_value = MagicMock(content="Mocked Title")
-        
-        # Since the endpoint uses prompt | llm, we can patch the prompt's __or__ method or patch ChatGroq.
-        # Actually, a simpler way is to mock the whole prompt | llm chain by patching PromptTemplate.__or__.
-        # But patching server.ChatGroq might not intercept the prompt | llm result easily if we don't patch carefully.
-        # Let's just patch the `invoke` method of the constructed chain.
-        with patch("langchain_core.runnables.RunnableSequence.invoke") as mock_invoke:
-            mock_invoke.return_value = MagicMock(content="Mocked Title")
-            response = client.post("/api/title", json={"query": "A long user message about AI"})
-            
-            assert response.status_code == 200
-            data = response.json()
-            assert "title" in data
-            assert data["title"] == "Mocked Title"
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    with patch(
+        "app.llm.get_llm",
+        return_value=FakeListChatModel(responses=["Mocked Title"]),
+    ):
+        response = client.post(
+            "/api/title", json={"query": "A long user message about AI"}
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "title" in data
+    assert data["title"] == "Mocked Title"
 
 def test_chat_missing_query():
     """Test the chat endpoint with invalid input (missing query)."""
@@ -93,9 +88,20 @@ def test_chat_missing_query():
     # Pydantic validation error (422 Unprocessable Entity)
     assert response.status_code == 422
 
+def test_upload_rejects_path_traversal_filename():
+    """Upload must never write outside the dataset directory."""
+    response = client.post(
+        "/api/upload",
+        files={"file": ("../../evil.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid file name."
+
+
 def test_uninitialized_brain_reports_missing_groq_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    server.rag_chain = None
+    app_state.brain.vector_store = None
+    app_state.brain.rag_chain = None
 
     chat_response = client.post(
         "/api/chat",
@@ -112,7 +118,7 @@ def test_uninitialized_brain_reports_missing_groq_key(monkeypatch):
     assert "GROQ_API_KEY" in scrape_response.json()["detail"]
 
 def test_signup_stores_password_hash_and_sets_http_only_cookie(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     client.cookies.clear()
 
     response = client.post(
@@ -126,10 +132,10 @@ def test_signup_stores_password_hash_and_sets_http_only_cookie(tmp_path, monkeyp
 
     assert response.status_code == 201
     assert response.json() == {"user": {"username": "researcher_1"}}
-    assert response.cookies[server.AUTH_SESSION_COOKIE]
+    assert response.cookies[auth_api.AUTH_SESSION_COOKIE]
     assert "httponly" in response.headers["set-cookie"].lower()
 
-    with sqlite3.connect(server.AUTH_DB_PATH) as connection:
+    with sqlite3.connect(auth_api.AUTH_DB_PATH) as connection:
         username, password_hash = connection.execute(
             "SELECT username, password_hash FROM users"
         ).fetchone()
@@ -138,7 +144,7 @@ def test_signup_stores_password_hash_and_sets_http_only_cookie(tmp_path, monkeyp
     assert password_hash != "a-long-safe-password"
 
 def test_login_and_logout_use_server_side_session(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     client.cookies.clear()
     credentials = {"username": "reader", "password": "a-long-safe-password"}
     signup_credentials = {
@@ -156,7 +162,7 @@ def test_login_and_logout_use_server_side_session(tmp_path, monkeypatch):
     assert client.get("/api/auth/me").json() == {"user": None}
 
 def test_signup_rejects_invalid_password_and_duplicate_username(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     client.cookies.clear()
     invalid_password = client.post(
         "/api/auth/signup", json={"username": "reader", "password": "too-short"}
@@ -174,7 +180,7 @@ def test_signup_rejects_invalid_password_and_duplicate_username(tmp_path, monkey
     assert duplicate.json()["detail"] == "This account already exists. Please log in instead."
 
 def test_signup_rejects_password_confirmation_mismatch(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     response = client.post(
         "/api/auth/signup",
         json={
@@ -187,7 +193,7 @@ def test_signup_rejects_password_confirmation_mismatch(tmp_path, monkeypatch):
     assert response.json()["detail"] == "Passwords do not match."
 
 def test_login_rejects_wrong_password(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     client.cookies.clear()
     client.post(
         "/api/auth/signup",
@@ -207,7 +213,7 @@ def test_login_rejects_wrong_password(tmp_path, monkeypatch):
     assert response.json()["detail"] == "Invalid username or password."
 
 def test_auth_rejects_unapproved_origin(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     response = client.post(
         "/api/auth/signup",
         json={
@@ -220,7 +226,7 @@ def test_auth_rejects_unapproved_origin(tmp_path, monkeypatch):
     assert response.status_code == 403
 
 def test_chat_sessions_are_private_to_their_owner(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     first_user = TestClient(app)
     second_user = TestClient(app)
     first_credentials = {"username": "owner_one", "password": "a-long-safe-password"}
@@ -268,5 +274,69 @@ def test_chat_sessions_are_private_to_their_owner(tmp_path, monkeypatch):
         assert second_user.delete(f"/api/chats/{foreign_session_id}").status_code == 404
 
 def test_chat_sessions_require_login(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setattr(auth_api, "AUTH_DB_PATH", str(tmp_path / "accounts.sqlite3"))
     assert client.get("/api/chats").status_code == 401
+
+
+def test_unknown_mode_is_rejected_by_validation():
+    response = client.post("/api/chat", json={"query": "hello", "mode": "typo"})
+    assert response.status_code == 422
+
+
+def test_unimplemented_modes_return_501():
+    for mode in ("advanced", "agentic"):
+        response = client.post("/api/chat", json={"query": "hello", "mode": mode})
+        assert response.status_code == 501
+
+
+def test_web_fallback_clears_document_citations(monkeypatch):
+    app_state.brain.rag_chain.invoke.return_value = {
+        "answer": "I don't know based on the provided documents.|||Follow up?",
+        "context": [
+            MagicMock(
+                page_content="document excerpt",
+                metadata={"source_file": "doc.pdf", "page": 1},
+            )
+        ],
+    }
+    web_sources = [
+        {"page_content": "web", "source_file": "Web", "page": "Web Search"}
+    ]
+    monkeypatch.setattr(
+        "app.api.ask._web_fallback",
+        lambda request, answer, suggestions: (
+            "web answer",
+            web_sources,
+            ["web follow-up"],
+            True,
+        ),
+    )
+
+    data = client.post("/api/chat", json={"query": "question"}).json()
+
+    assert data["sources"] == web_sources
+    assert data["citations"] == []
+    assert data["answer"] == "web answer"
+    assert data["suggestions"] == ["web follow-up"]
+    assert data["usage"]["llm_calls"] == 2
+
+
+def test_failed_web_fallback_returns_no_citations(monkeypatch):
+    app_state.brain.rag_chain.invoke.return_value = {
+        "answer": "I don't know based on the provided documents.",
+        "context": [
+            MagicMock(
+                page_content="document excerpt",
+                metadata={"source_file": "doc.pdf", "page": 1},
+            )
+        ],
+    }
+    monkeypatch.setattr(
+        "app.api.ask._web_fallback",
+        lambda request, answer, suggestions: (answer, [], suggestions, False),
+    )
+
+    data = client.post("/api/chat", json={"query": "question"}).json()
+
+    assert data["sources"] == []
+    assert data["citations"] == []

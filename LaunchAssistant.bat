@@ -8,7 +8,7 @@ echo [1/2] Initializing AI Brain (Python Backend)...
 echo (This may take 30-60 seconds on first run. DO NOT CANCEL!)
 echo.
 
-start "Backend Server" cmd /c "python server.py"
+start "Backend Server" cmd /c "python -m app.main"
 
 echo [2/2] Launching Dashboard (React Frontend)...
 cd frontend

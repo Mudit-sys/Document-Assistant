@@ -1,0 +1,201 @@
+"""Document, YouTube, website ingestion and memory wipe endpoints."""
+
+import os
+import shutil
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+
+from app.config import DATASET_DIR, DB_PATH
+from app.pipelines.naive import create_rag_chain
+from app.state import brain
+from ingest import chunk_documents
+from vector_store import create_vector_store
+
+router = APIRouter()
+
+
+@router.post("/api/upload")
+async def upload_document(file: UploadFile = File(...)):
+    """
+    Dynamically ingests a user-uploaded PDF into the AI's mathematical brain.
+    """
+    brain.ensure_loaded()
+
+    os.makedirs(DATASET_DIR, exist_ok=True)
+    filename = os.path.basename(file.filename or "")
+    if not filename or filename != file.filename:
+        raise HTTPException(status_code=400, detail="Invalid file name.")
+    file_path = os.path.join(DATASET_DIR, filename)
+
+    # Save the PDF to disk securely
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    import gc
+    try:
+        # Load ONLY the newly uploaded file to save RAM
+        from langchain_community.document_loaders import PyMuPDFLoader
+        loader = PyMuPDFLoader(file_path)
+        new_docs = loader.load()
+        for doc in new_docs:
+            doc.metadata['source_file'] = filename
+
+        new_chunks = chunk_documents(new_docs, chunk_size=500, chunk_overlap=50)
+        del new_docs  # Instantly free the raw document objects from RAM
+
+        # Incremental Update: Add to existing store instead of re-creating everything
+        if brain.vector_store is None:
+            brain.vector_store = create_vector_store(new_chunks, DB_PATH)
+        else:
+            brain.vector_store.add_documents(new_chunks)
+            brain.vector_store.save_local(DB_PATH)
+
+        # Refresh the RAG chain with the updated vector store
+        brain.rag_chain = create_rag_chain(brain.vector_store)
+
+        # 🚀 Generate Automated Executive Summary:
+        # SKIP THIS ON RENDER TO PREVENT OOM CRASHES
+        if os.getenv("RENDER"):
+            summary = "Paper ingested safely! (Auto-summary disabled on Render to save RAM). Ask me anything about the document below."
+        else:
+            latest_chunks = [c.page_content for c in new_chunks][:4]
+            combined_text = "\n\n".join(latest_chunks)
+            summary = "No readable text found for summarization."
+            if combined_text.strip():
+                from app.llm import get_llm
+                from langchain_core.prompts import PromptTemplate
+                llm_summarizer = get_llm(temperature=0.2)
+                summary_prompt = PromptTemplate.from_template(
+                    "You are an expert document analyst. Read the following excerpts from a newly uploaded document named '{filename}':\n\n{text}\n\nWrite a concise 2-paragraph executive summary capturing the key topics, purpose, and highlights of this document. Make it sound extremely professional and engaging."
+                )
+                summary_chain = summary_prompt | llm_summarizer
+                summary_res = summary_chain.invoke({"filename": filename, "text": combined_text})
+                summary = summary_res.content.strip()
+
+        return {
+            "success": True,
+            "message": f"'{filename}' processed safely.",
+            "summary": summary
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
+    finally:
+        # Cleanup: Remove the raw PDF file from disk after ingestion to save space/RAM
+        if 'file_path' in locals() and os.path.exists(file_path):
+            os.remove(file_path)
+
+        # Linux-specific Magic Bullet: Force release memory to the OS
+        try:
+            import ctypes
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim(0)
+        except Exception:
+            pass
+
+        gc.collect()  # Force memory cleanup after heavy processing
+
+
+@router.post("/api/youtube")
+async def process_youtube(link: str = Form(...)):
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+        from langchain_core.documents import Document
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+        from langchain_community.vectorstores import FAISS
+
+        if "v=" in link:
+            video_id = link.split("v=")[1].split("&")[0]
+        elif "youtu.be/" in link:
+            video_id = link.split("youtu.be/")[1].split("?")[0]
+        else:
+            raise Exception("Invalid YouTube URL")
+
+        transcript = YouTubeTranscriptApi.get_transcript(video_id)
+        full_text = " ".join([t['text'] for t in transcript])
+
+        docs = [Document(page_content=full_text, metadata={"source_file": f"YT Video (ID: {video_id})", "page": "Transcript"})]
+
+        splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
+        splits = splitter.split_documents(docs)
+
+
+        from app.llm import get_embeddings
+        embeddings = get_embeddings()
+
+        if brain.vector_store:
+            brain.vector_store.add_documents(splits)
+        else:
+            brain.vector_store = FAISS.from_documents(splits, embeddings)
+
+        brain.vector_store.save_local(DB_PATH)
+        brain.rag_chain = create_rag_chain(brain.vector_store)
+
+        return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/api/wipe")
+async def wipe_memory():
+    """Destroys FAISS memory context permanently across sessions."""
+    brain.vector_store = None
+    brain.rag_chain = None
+
+    if os.path.exists(DATASET_DIR):
+        try:
+            shutil.rmtree(DATASET_DIR)
+        except Exception:
+            pass
+
+    if os.path.exists(DB_PATH):
+        try:
+            shutil.rmtree(DB_PATH)
+        except Exception:
+            pass
+
+    import gc
+    gc.collect()  # Instantly release RAM after wiping
+    return {"success": True, "message": "Memory Wiped"}
+
+
+@router.post("/api/scrape")
+async def scrape_website(link: str = Form(...)):
+    if not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(
+            status_code=503,
+            detail="GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
+        )
+    try:
+        import requests
+        from bs4 import BeautifulSoup
+        from langchain_core.documents import Document
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+        from langchain_community.vectorstores import FAISS
+
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        res = requests.get(link, headers=headers, timeout=10)
+        soup = BeautifulSoup(res.text, "html.parser")
+
+        for script in soup(["script", "style"]):
+            script.extract()
+        text = soup.get_text(separator=" ", strip=True)
+
+        docs = [Document(page_content=text, metadata={"source_file": "Web Article", "page": link})]
+
+        splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
+        splits = splitter.split_documents(docs)
+
+        from app.llm import get_embeddings
+        embeddings = get_embeddings()
+
+        if brain.vector_store:
+            brain.vector_store.add_documents(splits)
+        else:
+            brain.vector_store = FAISS.from_documents(splits, embeddings)
+
+        brain.vector_store.save_local(DB_PATH)
+        brain.rag_chain = create_rag_chain(brain.vector_store)
+
+        return {"success": True, "message": "Website scraped successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
