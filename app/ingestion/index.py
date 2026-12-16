@@ -117,10 +117,20 @@ def add_to_store(
     docs: list[Document],
     db_path: str | None = None,
 ) -> FAISS:
-    """Add only unseen chunks to FAISS and append them to the docstore."""
+    """Add only unseen chunks to FAISS and append them to the docstore.
+
+    If the on-disk docstore is missing or stale (for example an index created
+    before docstores existed), reconstruct it from FAISS first so an upload
+    never drops the existing chunks from the persisted metadata.
+    """
     ensure_chunks_metadata(docs)
     path = db_path or config.DB_PATH
-    seen = {record.get("chunk_id") for record in load_docstore(path)}
+
+    records = load_docstore(path)
+    if len(records) != vector_store.index.ntotal:
+        records = _backfill_from_faiss(vector_store)
+
+    seen = {record.get("chunk_id") for record in records}
     new_docs = []
     for doc in docs:
         chunk_id = doc.metadata.get("chunk_id")
@@ -129,10 +139,13 @@ def add_to_store(
         seen.add(chunk_id)
         new_docs.append(doc)
 
-    if new_docs:
-        vector_store.add_documents(new_docs)
-        vector_store.save_local(path)
-        append_docstore(new_docs, path)
+    if not new_docs:
+        return vector_store
+
+    vector_store.add_documents(new_docs)
+    vector_store.save_local(path)
+    records.extend(docs_to_records(new_docs))
+    _write_records(records, docstore_path(path))
     return vector_store
 
 

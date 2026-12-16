@@ -84,3 +84,23 @@ def test_load_store_repairs_docstore_count_mismatch(tmp_path):
 
     assert len(records) == 2
     assert all(record["page_content"] != "orphan" for record in records)
+
+
+def test_add_to_store_after_legacy_backfill_preserves_old_records(tmp_path):
+    old = Document(page_content="old", metadata={"source_file": "old.pdf", "page": 1})
+    new = Document(page_content="new", metadata={"source_file": "new.pdf", "page": 1})
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        store = create_store([old], str(tmp_path))
+        os.remove(tmp_path / "chunks.jsonl")
+        store, backfilled = load_store(str(tmp_path))
+        assert len(backfilled) == 1
+
+        add_to_store(store, [new], str(tmp_path))
+
+    records = load_docstore(str(tmp_path))
+    assert store.index.ntotal == 2
+    assert len(records) == 2
+    assert {record["metadata"]["source_file"] for record in records} == {
+        "old.pdf",
+        "new.pdf",
+    }
