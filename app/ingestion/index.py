@@ -173,4 +173,10 @@ def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
     records = load_docstore(path)
     if not records:
         records = _backfill_from_faiss(vector_store)
+    elif vector_store.index.ntotal != len(records):
+        print(
+            "Warning: FAISS vector count does not match docstore rows; "
+            "rebuilding docstore from the index."
+        )
+        records = _backfill_from_faiss(vector_store)
     return vector_store, records

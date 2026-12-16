@@ -8,6 +8,7 @@ from langchain_core.embeddings import FakeEmbeddings
 
 from app.ingestion.index import (
     add_to_store,
+    append_docstore,
     create_store,
     load_docstore,
     load_store,
@@ -68,3 +69,18 @@ def test_add_to_store_skips_duplicate_chunks(tmp_path):
 
     assert store.index.ntotal == 1
     assert len(load_docstore(str(tmp_path))) == 1
+
+
+def test_load_store_repairs_docstore_count_mismatch(tmp_path):
+    docs = _docs()
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        create_store(docs, str(tmp_path))
+        extra = Document(
+            page_content="orphan",
+            metadata={"source_file": "b.pdf", "page": 9},
+        )
+        append_docstore([extra], str(tmp_path))
+        _, records = load_store(str(tmp_path))
+
+    assert len(records) == 2
+    assert all(record["page_content"] != "orphan" for record in records)
