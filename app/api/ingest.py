@@ -6,10 +6,10 @@ import shutil
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.config import DATASET_DIR, DB_PATH
+from app.ingestion.index import add_to_store, create_store, load_docstore
 from app.pipelines.naive import create_rag_chain
 from app.state import brain
 from ingest import chunk_documents
-from vector_store import create_vector_store
 
 router = APIRouter()
 
@@ -45,10 +45,10 @@ async def upload_document(file: UploadFile = File(...)):
 
         # Incremental Update: Add to existing store instead of re-creating everything
         if brain.vector_store is None:
-            brain.vector_store = create_vector_store(new_chunks, DB_PATH)
+            brain.vector_store = create_store(new_chunks, DB_PATH)
         else:
-            brain.vector_store.add_documents(new_chunks)
-            brain.vector_store.save_local(DB_PATH)
+            add_to_store(brain.vector_store, new_chunks, DB_PATH)
+        brain.docstore = load_docstore(DB_PATH)
 
         # Refresh the RAG chain with the updated vector store
         brain.rag_chain = create_rag_chain(brain.vector_store)
@@ -101,7 +101,6 @@ async def process_youtube(link: str = Form(...)):
         from youtube_transcript_api import YouTubeTranscriptApi
         from langchain_core.documents import Document
         from langchain_text_splitters import RecursiveCharacterTextSplitter
-        from langchain_community.vectorstores import FAISS
 
         if "v=" in link:
             video_id = link.split("v=")[1].split("&")[0]
@@ -119,15 +118,11 @@ async def process_youtube(link: str = Form(...)):
         splits = splitter.split_documents(docs)
 
 
-        from app.llm import get_embeddings
-        embeddings = get_embeddings()
-
         if brain.vector_store:
-            brain.vector_store.add_documents(splits)
+            add_to_store(brain.vector_store, splits, DB_PATH)
         else:
-            brain.vector_store = FAISS.from_documents(splits, embeddings)
-
-        brain.vector_store.save_local(DB_PATH)
+            brain.vector_store = create_store(splits, DB_PATH)
+        brain.docstore = load_docstore(DB_PATH)
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
@@ -138,8 +133,7 @@ async def process_youtube(link: str = Form(...)):
 @router.post("/api/wipe")
 async def wipe_memory():
     """Destroys FAISS memory context permanently across sessions."""
-    brain.vector_store = None
-    brain.rag_chain = None
+    brain.reset()
 
     if os.path.exists(DATASET_DIR):
         try:
@@ -170,7 +164,6 @@ async def scrape_website(link: str = Form(...)):
         from bs4 import BeautifulSoup
         from langchain_core.documents import Document
         from langchain_text_splitters import RecursiveCharacterTextSplitter
-        from langchain_community.vectorstores import FAISS
 
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
         res = requests.get(link, headers=headers, timeout=10)
@@ -185,15 +178,11 @@ async def scrape_website(link: str = Form(...)):
         splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
         splits = splitter.split_documents(docs)
 
-        from app.llm import get_embeddings
-        embeddings = get_embeddings()
-
         if brain.vector_store:
-            brain.vector_store.add_documents(splits)
+            add_to_store(brain.vector_store, splits, DB_PATH)
         else:
-            brain.vector_store = FAISS.from_documents(splits, embeddings)
-
-        brain.vector_store.save_local(DB_PATH)
+            brain.vector_store = create_store(splits, DB_PATH)
+        brain.docstore = load_docstore(DB_PATH)
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "Website scraped successfully"}

@@ -3,6 +3,8 @@ import glob
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from app.ingestion.metadata import ensure_chunks_metadata
+
 def load_all_pdfs(directory_path):
     """
     Loads all PDF documents from the specified directory and returns a list of Langchain Document objects.
@@ -41,7 +43,7 @@ def chunk_documents(docs, chunk_size=1000, chunk_overlap=200):
     )
     
     print("Chunking documents...")
-    chunks = text_splitter.split_documents(docs)
+    chunks = ensure_chunks_metadata(text_splitter.split_documents(docs))
     return chunks
 
 if __name__ == "__main__":
