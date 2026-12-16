@@ -117,12 +117,22 @@ def add_to_store(
     docs: list[Document],
     db_path: str | None = None,
 ) -> FAISS:
-    """Add documents to FAISS and append their metadata to the docstore."""
+    """Add only unseen chunks to FAISS and append them to the docstore."""
     ensure_chunks_metadata(docs)
     path = db_path or config.DB_PATH
-    vector_store.add_documents(docs)
-    vector_store.save_local(path)
-    append_docstore(docs, path)
+    seen = {record.get("chunk_id") for record in load_docstore(path)}
+    new_docs = []
+    for doc in docs:
+        chunk_id = doc.metadata.get("chunk_id")
+        if chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        new_docs.append(doc)
+
+    if new_docs:
+        vector_store.add_documents(new_docs)
+        vector_store.save_local(path)
+        append_docstore(new_docs, path)
     return vector_store
 
 

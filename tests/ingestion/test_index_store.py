@@ -58,3 +58,13 @@ def test_add_to_store_appends_new_chunks(tmp_path):
 
     assert store.index.ntotal == 2
     assert len(load_docstore(str(tmp_path))) == 2
+
+
+def test_add_to_store_skips_duplicate_chunks(tmp_path):
+    docs = _docs()
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        store = create_store([docs[0]], str(tmp_path))
+        add_to_store(store, [docs[0]], str(tmp_path))
+
+    assert store.index.ntotal == 1
+    assert len(load_docstore(str(tmp_path))) == 1
