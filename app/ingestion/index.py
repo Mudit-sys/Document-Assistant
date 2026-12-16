@@ -127,8 +127,10 @@ def add_to_store(
     path = db_path or config.DB_PATH
 
     records = load_docstore(path)
+    records_changed = False
     if len(records) != vector_store.index.ntotal:
         records = _backfill_from_faiss(vector_store)
+        records_changed = True
 
     seen = {record.get("chunk_id") for record in records}
     new_docs = []
@@ -139,13 +141,14 @@ def add_to_store(
         seen.add(chunk_id)
         new_docs.append(doc)
 
-    if not new_docs:
-        return vector_store
+    if new_docs:
+        vector_store.add_documents(new_docs)
+        vector_store.save_local(path)
+        records.extend(docs_to_records(new_docs))
+        records_changed = True
 
-    vector_store.add_documents(new_docs)
-    vector_store.save_local(path)
-    records.extend(docs_to_records(new_docs))
-    _write_records(records, docstore_path(path))
+    if records_changed:
+        _write_records(records, docstore_path(path))
     return vector_store
 
 

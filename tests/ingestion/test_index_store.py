@@ -104,3 +104,17 @@ def test_add_to_store_after_legacy_backfill_preserves_old_records(tmp_path):
         "old.pdf",
         "new.pdf",
     }
+
+
+def test_duplicate_upload_on_legacy_index_persists_backfill(tmp_path):
+    old = Document(page_content="old", metadata={"source_file": "old.pdf", "page": 1})
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        store = create_store([old], str(tmp_path))
+        os.remove(tmp_path / "chunks.jsonl")
+        store, _ = load_store(str(tmp_path))
+
+        add_to_store(store, [old], str(tmp_path))
+
+    assert store.index.ntotal == 1
+    assert os.path.exists(tmp_path / "chunks.jsonl")
+    assert len(load_docstore(str(tmp_path))) == 1
