@@ -4,6 +4,11 @@ import argparse
 import sys
 from pathlib import Path
 
+# Allow `python scripts/ingest_corpus.py` from the repo root.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from ingest import load_all_pdfs, chunk_documents
 from vector_store import create_vector_store
 
@@ -41,7 +46,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 def main(argv=None) -> int:
     """Load, chunk, and embed the corpus. Returns a process exit code."""
     args = parse_args(argv)
-    base = Path(__file__).resolve().parent.parent
+    base = REPO_ROOT
 
     corpus = Path(args.corpus)
     if not corpus.is_absolute():
