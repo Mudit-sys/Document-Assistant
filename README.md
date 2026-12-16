@@ -51,7 +51,18 @@ pip install fastapi uvicorn langchain langchain_core langchain_huggingface langc
 python -m app.main
 ```
 
-### 2. Launch the React GUI
+### 2. Rebuild the bundled research-paper index
+
+The repo ships a FAISS index and a chunk docstore in `faiss_index/`. Rebuild them from the PDFs in `research-papers/` whenever the corpus or chunking changes:
+
+```bash
+python scripts/ingest_corpus.py
+# optional: --corpus path --db-path faiss_index --chunk-size 1000 --chunk-overlap 200
+```
+
+This writes `faiss_index/index.faiss`, `index.pkl`, and `chunks.jsonl`. Each chunk gets a deterministic `chunk_id`, `source_file`, `page`, `ordinal`, and `content_hash`, so citation IDs stay stable across rebuilds.
+
+### 3. Launch the React GUI
 
 The frontend handles the Typewriter streaming, Voice Synthesizer, and RBAC authentication.
 
