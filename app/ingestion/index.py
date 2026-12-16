@@ -8,10 +8,12 @@ JSON object per line so the file stays append-friendly and diffable.
 import json
 import os
 
+from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 
 from app import config
 from app.ingestion.metadata import ensure_chunks_metadata
+from app.llm import get_embeddings
 
 DOCSTORE_FILENAME = "chunks.jsonl"
 BM25_FILENAME = "bm25.pkl"
@@ -83,3 +85,82 @@ def load_docstore(db_path: str | None = None) -> list[dict]:
             if line:
                 records.append(json.loads(line))
     return records
+
+
+def create_store(
+    chunks: list[Document], db_path: str | None = None
+) -> FAISS:
+    """Build a FAISS index and persist it with its docstore."""
+    ensure_chunks_metadata(chunks)
+    path = db_path or config.DB_PATH
+    os.makedirs(path, exist_ok=True)
+    vector_store = FAISS.from_documents(chunks, get_embeddings())
+    vector_store.save_local(path)
+    write_docstore(chunks, path)
+    return vector_store
+
+
+def save_store(
+    vector_store: FAISS,
+    docs: list[Document] | None = None,
+    db_path: str | None = None,
+) -> None:
+    """Persist FAISS and optionally refresh the docstore."""
+    path = db_path or config.DB_PATH
+    vector_store.save_local(path)
+    if docs is not None:
+        write_docstore(docs, path)
+
+
+def add_to_store(
+    vector_store: FAISS,
+    docs: list[Document],
+    db_path: str | None = None,
+) -> FAISS:
+    """Add documents to FAISS and append their metadata to the docstore."""
+    ensure_chunks_metadata(docs)
+    path = db_path or config.DB_PATH
+    vector_store.add_documents(docs)
+    vector_store.save_local(path)
+    append_docstore(docs, path)
+    return vector_store
+
+
+def _backfill_from_faiss(vector_store: FAISS) -> list[dict]:
+    """Reconstruct docstore records from an existing FAISS index.
+
+    Order follows index_to_docstore_id when available; otherwise the
+    in-memory docstore order is used. IDs are rebuilt from metadata, so
+    repeated backfills are deterministic.
+    """
+    docs: list[Document] = []
+    try:
+        docstore = vector_store.docstore
+        id_map = getattr(vector_store, "index_to_docstore_id", {}) or {}
+        mapping = getattr(docstore, "_dict", {}) or {}
+        ordered = [mapping[id_map[i]] for i in sorted(id_map) if id_map[i] in mapping]
+        if not ordered:
+            ordered = list(mapping.values())
+        docs = [
+            Document(page_content=doc.page_content, metadata=dict(doc.metadata))
+            for doc in ordered
+        ]
+    except Exception as exc:
+        print(f"Warning: could not backfill docstore from FAISS: {exc}")
+
+    ensure_chunks_metadata(docs)
+    return docs_to_records(docs)
+
+
+def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
+    """Load FAISS and its docstore, backfilling missing metadata in memory."""
+    path = db_path or config.DB_PATH
+    vector_store = FAISS.load_local(
+        path,
+        get_embeddings(),
+        allow_dangerous_deserialization=True,
+    )
+    records = load_docstore(path)
+    if not records:
+        records = _backfill_from_faiss(vector_store)
+    return vector_store, records

@@ -1,0 +1,60 @@
+"""Tests for FAISS + docstore persistence and legacy backfill."""
+
+import os
+from unittest.mock import patch
+
+from langchain_core.documents import Document
+from langchain_core.embeddings import FakeEmbeddings
+
+from app.ingestion.index import (
+    add_to_store,
+    create_store,
+    load_docstore,
+    load_store,
+)
+
+
+def _fake_embeddings():
+    return FakeEmbeddings(size=8)
+
+
+def _docs():
+    return [
+        Document(page_content="alpha", metadata={"source_file": "a.pdf", "page": 1}),
+        Document(page_content="beta", metadata={"source_file": "a.pdf", "page": 2}),
+    ]
+
+
+def test_create_and_load_store_roundtrip(tmp_path):
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        create_store(_docs(), str(tmp_path))
+        _, records = load_store(str(tmp_path))
+
+    assert len(records) == 2
+    ids = {record["chunk_id"] for record in records}
+    assert all(chunk_id.startswith("sha1:") for chunk_id in ids)
+    assert os.path.exists(tmp_path / "index.faiss")
+    assert os.path.exists(tmp_path / "chunks.jsonl")
+
+
+def test_load_store_backfills_missing_docstore(tmp_path):
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        create_store(_docs(), str(tmp_path))
+    original_ids = {record["chunk_id"] for record in load_docstore(str(tmp_path))}
+    os.remove(tmp_path / "chunks.jsonl")
+
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        _, records = load_store(str(tmp_path))
+
+    assert len(records) == 2
+    assert {record["chunk_id"] for record in records} == original_ids
+
+
+def test_add_to_store_appends_new_chunks(tmp_path):
+    docs = _docs()
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        store = create_store([docs[0]], str(tmp_path))
+        add_to_store(store, [docs[1]], str(tmp_path))
+
+    assert store.index.ntotal == 2
+    assert len(load_docstore(str(tmp_path))) == 2

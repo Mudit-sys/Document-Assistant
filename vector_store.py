@@ -1,20 +1,15 @@
 import os
-from langchain_community.vectorstores import FAISS
-from shared_resources import get_embeddings
+from app.ingestion.index import create_store
 from ingest import load_all_pdfs, chunk_documents
 
 def create_vector_store(chunks, db_path="faiss_index"):
     """
     Embeds document chunks into continuous vector space and saves them into a local FAISS index.
+    Also writes the matching chunk docstore beside it.
     """
-    embeddings = get_embeddings()
-    
     print(f"Embedding {len(chunks)} chunks and building FAISS index. This may take a moment...")
-    vector_store = FAISS.from_documents(chunks, embeddings)
-    
+    vector_store = create_store(chunks, db_path)
     print(f"Saving vector database locally to '{db_path}' ...")
-    vector_store.save_local(db_path)
-    
     return vector_store
 
 if __name__ == "__main__":

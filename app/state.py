@@ -8,6 +8,7 @@ instead of module-global mutable variables.
 import os
 
 from app import config
+from app.ingestion.index import load_store
 
 
 class BrainState:
@@ -15,7 +16,7 @@ class BrainState:
         self.vector_store = None
         self.rag_chain = None
         self.bm25 = None
-        self.docstore = None
+        self.docstore: list[dict] = []
         self.pipelines: dict = {}
         self.graph = None
 
@@ -25,9 +26,9 @@ class BrainState:
             print("Lazy-loading AI Brain into memory...")
             try:
                 if os.path.exists(config.DB_PATH):
-                    from app.pipelines.naive import create_rag_chain, load_vector_store
+                    from app.pipelines.naive import create_rag_chain
 
-                    self.vector_store = load_vector_store(config.DB_PATH)
+                    self.vector_store, self.docstore = load_store(config.DB_PATH)
                     self.rag_chain = create_rag_chain(self.vector_store)
                 else:
                     print("No local database found. Brain will initialize on first upload.")
@@ -35,13 +36,14 @@ class BrainState:
                 print(f"Warning: Failed to lazy-load brain: {e}")
                 self.vector_store = None
                 self.rag_chain = None
+                self.docstore = []
         return self.vector_store
 
     def reset(self):
         self.vector_store = None
         self.rag_chain = None
         self.bm25 = None
-        self.docstore = None
+        self.docstore = []
         self.pipelines = {}
         self.graph = None
 
