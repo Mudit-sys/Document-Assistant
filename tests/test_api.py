@@ -28,7 +28,7 @@ def mock_brain():
         mock_rc = MagicMock()
         mock_rc.invoke.return_value = {
             "answer": "This is a mocked answer for testing.|||Follow up 1?|||Follow up 2?|||Follow up 3?",
-            "context": [MagicMock(page_content="Mocked context", metadata={"source_file": "mock.pdf", "page": 1})]
+            "context": [MagicMock(page_content="Mocked context", metadata={"chunk_id": "sha1:mock", "source_file": "mock.pdf", "page": 1})]
         }
         app_state.brain.rag_chain = mock_rc
 
@@ -61,6 +61,8 @@ def test_query_valid_input():
     assert "sources" in data
     assert "suggestions" in data
     assert "This is a mocked answer" in data["answer"]
+    assert data["citations"][0]["chunk_id"] == "sha1:mock"
+    assert data["sources"][0]["source_file"] == "mock.pdf"
 
 def test_title_generation():
     """Test the title generation endpoint with a mocked LLM response."""
