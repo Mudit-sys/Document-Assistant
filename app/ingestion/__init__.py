@@ -1,0 +1,1 @@
+"""Document ingestion: metadata, persistence, and index helpers."""

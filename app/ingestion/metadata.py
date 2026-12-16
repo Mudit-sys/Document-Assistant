@@ -1,0 +1,61 @@
+"""Deterministic chunk metadata.
+
+Chunk IDs are stable across re-ingestion of the same source/page/text and are
+the backbone for citations, BM25, and the evaluation gold set.
+"""
+
+import hashlib
+import unicodedata
+
+from langchain_core.documents import Document
+
+DEFAULT_SOURCE_FILE = "Unknown Document"
+DEFAULT_PAGE = "?"
+
+
+def normalize_text(text: str) -> str:
+    """Normalize text so trivial whitespace/Unicode differences share IDs."""
+    return " ".join(unicodedata.normalize("NFKC", text or "").split())
+
+
+def content_hash(text: str) -> str:
+    """Full SHA-1 hex digest of normalized text."""
+    return hashlib.sha1(normalize_text(text).encode("utf-8")).hexdigest()
+
+
+def chunk_id_for(source_file: str, page: object, text: str) -> str:
+    """Deterministic ID: source_file + page + normalized text."""
+    payload = f"{source_file}\0{page}\0{normalize_text(text)}"
+    digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+    return f"sha1:{digest}"
+
+
+def ensure_chunk_metadata(doc: Document, ordinal: int) -> Document:
+    """Fill deterministic citation metadata on a document in place."""
+    source_file = doc.metadata.get("source_file") or DEFAULT_SOURCE_FILE
+    page = doc.metadata.get("page", DEFAULT_PAGE)
+    if page is None:
+        page = DEFAULT_PAGE
+
+    doc.metadata["source_file"] = source_file
+    doc.metadata["page"] = page
+    doc.metadata["ordinal"] = ordinal
+    doc.metadata["content_hash"] = content_hash(doc.page_content)
+    if not doc.metadata.get("chunk_id"):
+        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
+    return doc
+
+
+def ensure_chunks_metadata(docs: list[Document]) -> list[Document]:
+    """Assign metadata with ordinals scoped to (source_file, page)."""
+    ordinals: dict[tuple, int] = {}
+    for doc in docs:
+        source_file = doc.metadata.get("source_file") or DEFAULT_SOURCE_FILE
+        page = doc.metadata.get("page", DEFAULT_PAGE)
+        if page is None:
+            page = DEFAULT_PAGE
+        key = (source_file, page)
+        ordinal = ordinals.get(key, 0)
+        ensure_chunk_metadata(doc, ordinal)
+        ordinals[key] = ordinal + 1
+    return docs
