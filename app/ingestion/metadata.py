@@ -45,7 +45,7 @@ def ensure_chunk_metadata(doc: Document, ordinal: int) -> Document:
     doc.metadata["page"] = page
     doc.metadata["ordinal"] = ordinal
     doc.metadata["content_hash"] = new_hash
-    if not existing_id:
+    if not existing_id or not isinstance(existing_id, str):
         doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
     elif (
         existing_id.startswith("sha1:")

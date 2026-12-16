@@ -1,5 +1,6 @@
 """Tests for FAISS + docstore persistence and legacy backfill."""
 
+import json
 import os
 from unittest.mock import patch
 
@@ -157,3 +158,29 @@ def test_duplicate_upload_on_legacy_index_persists_backfill(tmp_path):
     assert store.index.ntotal == 1
     assert os.path.exists(tmp_path / "chunks.jsonl")
     assert len(load_docstore(str(tmp_path))) == 1
+
+
+def test_load_store_repairs_rows_without_chunk_ids(tmp_path):
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        create_store(_docs(), str(tmp_path))
+
+    with open(tmp_path / "chunks.jsonl", "w", encoding="utf-8") as fh:
+        for doc in _docs():
+            fh.write(
+                json.dumps(
+                    {
+                        "page_content": doc.page_content,
+                        "metadata": {"source_file": "a.pdf", "page": 1},
+                    }
+                )
+                + "\n"
+            )
+
+    with patch("app.ingestion.index.get_embeddings", return_value=_fake_embeddings()):
+        store, records = load_store(str(tmp_path))
+
+    assert len(records) == 2
+    assert all(record["chunk_id"] for record in records)
+    assert all(
+        doc.metadata.get("chunk_id") for doc in store.docstore._dict.values()
+    )

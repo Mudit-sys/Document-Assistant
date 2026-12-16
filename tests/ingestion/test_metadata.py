@@ -84,3 +84,13 @@ def test_reingestion_drift_changes_only_changed_content():
     ensure_chunk_metadata(second, 0)
     assert second.metadata["chunk_id"] != first.metadata["chunk_id"]
     assert second.metadata["content_hash"] != first.metadata["content_hash"]
+
+
+def test_malformed_existing_chunk_id_is_replaced():
+    doc = Document(
+        page_content="text",
+        metadata={"source_file": "a.pdf", "page": 1, "chunk_id": 123},
+    )
+    ensure_chunk_metadata(doc, 0)
+    assert isinstance(doc.metadata["chunk_id"], str)
+    assert doc.metadata["chunk_id"].startswith("sha1:")

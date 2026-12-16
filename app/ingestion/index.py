@@ -218,6 +218,15 @@ def _reconcile_faiss_metadata(vector_store: FAISS, records: list[dict]) -> bool:
     return True
 
 
+def _records_have_chunk_ids(records: list[dict]) -> bool:
+    return all(
+        isinstance(record, dict)
+        and isinstance(record.get("chunk_id"), str)
+        and bool(record["chunk_id"])
+        for record in records
+    )
+
+
 def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
     """Load FAISS and its docstore, repairing metadata in both directions."""
     path = db_path or config.DB_PATH
@@ -228,6 +237,12 @@ def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
     )
     records = load_docstore(path)
     if not records:
+        records = _backfill_from_faiss(vector_store)
+    elif not _records_have_chunk_ids(records):
+        print(
+            "Warning: docstore rows are missing chunk_id; "
+            "rebuilding docstore from the index."
+        )
         records = _backfill_from_faiss(vector_store)
     elif vector_store.index.ntotal != len(records):
         print(
