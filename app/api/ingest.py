@@ -14,6 +14,16 @@ from ingest import chunk_documents
 router = APIRouter()
 
 
+def _create_store_or_raise(chunks):
+    """Create a new index only when no existing index needs protecting."""
+    if brain.load_error or brain.index_exists():
+        raise HTTPException(
+            status_code=503,
+            detail="The existing document index could not be loaded. Fix or wipe it before adding new documents.",
+        )
+    return create_store(chunks, DB_PATH)
+
+
 @router.post("/api/upload")
 async def upload_document(file: UploadFile = File(...)):
     """
@@ -45,7 +55,7 @@ async def upload_document(file: UploadFile = File(...)):
 
         # Incremental Update: Add to existing store instead of re-creating everything
         if brain.vector_store is None:
-            brain.vector_store = create_store(new_chunks, DB_PATH)
+            brain.vector_store = _create_store_or_raise(new_chunks)
         else:
             add_to_store(brain.vector_store, new_chunks, DB_PATH)
         brain.docstore = load_docstore(DB_PATH)
@@ -77,6 +87,8 @@ async def upload_document(file: UploadFile = File(...)):
             "message": f"'{filename}' processed safely.",
             "summary": summary
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
     finally:
@@ -97,6 +109,7 @@ async def upload_document(file: UploadFile = File(...)):
 
 @router.post("/api/youtube")
 async def process_youtube(link: str = Form(...)):
+    brain.ensure_loaded()
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
         from langchain_core.documents import Document
@@ -121,11 +134,13 @@ async def process_youtube(link: str = Form(...)):
         if brain.vector_store:
             add_to_store(brain.vector_store, splits, DB_PATH)
         else:
-            brain.vector_store = create_store(splits, DB_PATH)
+            brain.vector_store = _create_store_or_raise(splits)
         brain.docstore = load_docstore(DB_PATH)
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -135,17 +150,23 @@ async def wipe_memory():
     """Destroys FAISS memory context permanently across sessions."""
     brain.reset()
 
+    errors = []
     if os.path.exists(DATASET_DIR):
         try:
             shutil.rmtree(DATASET_DIR)
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"{DATASET_DIR}: {exc}")
 
     if os.path.exists(DB_PATH):
         try:
             shutil.rmtree(DB_PATH)
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"{DB_PATH}: {exc}")
+
+    if errors:
+        raise HTTPException(
+            status_code=500, detail="Failed to wipe: " + "; ".join(errors)
+        )
 
     import gc
     gc.collect()  # Instantly release RAM after wiping
@@ -159,6 +180,7 @@ async def scrape_website(link: str = Form(...)):
             status_code=503,
             detail="GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
         )
+    brain.ensure_loaded()
     try:
         import requests
         from bs4 import BeautifulSoup
@@ -181,10 +203,12 @@ async def scrape_website(link: str = Form(...)):
         if brain.vector_store:
             add_to_store(brain.vector_store, splits, DB_PATH)
         else:
-            brain.vector_store = create_store(splits, DB_PATH)
+            brain.vector_store = _create_store_or_raise(splits)
         brain.docstore = load_docstore(DB_PATH)
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "Website scraped successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

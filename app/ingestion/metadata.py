@@ -37,11 +37,22 @@ def ensure_chunk_metadata(doc: Document, ordinal: int) -> Document:
     if page is None:
         page = DEFAULT_PAGE
 
+    existing_id = doc.metadata.get("chunk_id")
+    existing_hash = doc.metadata.get("content_hash")
+    new_hash = content_hash(doc.page_content)
+
     doc.metadata["source_file"] = source_file
     doc.metadata["page"] = page
     doc.metadata["ordinal"] = ordinal
-    doc.metadata["content_hash"] = content_hash(doc.page_content)
-    if not doc.metadata.get("chunk_id"):
+    doc.metadata["content_hash"] = new_hash
+    if not existing_id:
+        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
+    elif (
+        existing_id.startswith("sha1:")
+        and existing_hash
+        and existing_hash != new_hash
+    ):
+        # Content changed: keep the ID in sync with what the chunk now says.
         doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
     return doc
 
@@ -54,7 +65,7 @@ def ensure_chunks_metadata(docs: list[Document]) -> list[Document]:
         page = doc.metadata.get("page", DEFAULT_PAGE)
         if page is None:
             page = DEFAULT_PAGE
-        key = (source_file, page)
+        key = (source_file, str(page))
         ordinal = ordinals.get(key, 0)
         ensure_chunk_metadata(doc, ordinal)
         ordinals[key] = ordinal + 1

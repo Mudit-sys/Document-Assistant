@@ -7,6 +7,7 @@ JSON object per line so the file stays append-friendly and diffable.
 
 import json
 import os
+import tempfile
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
@@ -37,13 +38,19 @@ def docs_to_records(docs: list[Document]) -> list[dict]:
 
 
 def _write_records(records: list[dict], path: str) -> None:
-    """Atomically write records as JSONL (tmp file then os.replace)."""
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        for record in records:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    os.replace(tmp_path, path)
+    """Atomically write records as JSONL using a unique temp file."""
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".chunks-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for record in records:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        os.replace(tmp_path, path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
 
 
 def write_docstore(docs: list[Document], db_path: str | None = None) -> str:
@@ -92,11 +99,20 @@ def create_store(
 ) -> FAISS:
     """Build a FAISS index and persist it with its docstore."""
     ensure_chunks_metadata(chunks)
+    unique_chunks = []
+    seen = set()
+    for chunk in chunks:
+        chunk_id = chunk.metadata.get("chunk_id")
+        if chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        unique_chunks.append(chunk)
+
     path = db_path or config.DB_PATH
     os.makedirs(path, exist_ok=True)
-    vector_store = FAISS.from_documents(chunks, get_embeddings())
+    vector_store = FAISS.from_documents(unique_chunks, get_embeddings())
     vector_store.save_local(path)
-    write_docstore(chunks, path)
+    write_docstore(unique_chunks, path)
     return vector_store
 
 
@@ -152,34 +168,58 @@ def add_to_store(
     return vector_store
 
 
-def _backfill_from_faiss(vector_store: FAISS) -> list[dict]:
-    """Reconstruct docstore records from an existing FAISS index.
-
-    Order follows index_to_docstore_id when available; otherwise the
-    in-memory docstore order is used. IDs are rebuilt from metadata, so
-    repeated backfills are deterministic.
-    """
-    docs: list[Document] = []
+def _faiss_docs_in_order(vector_store: FAISS) -> list[Document]:
+    """Return the actual FAISS docstore documents in vector order."""
+    docstore = vector_store.docstore
+    id_map = getattr(vector_store, "index_to_docstore_id", {}) or {}
+    mapping = getattr(docstore, "_dict", {}) or {}
     try:
-        docstore = vector_store.docstore
-        id_map = getattr(vector_store, "index_to_docstore_id", {}) or {}
-        mapping = getattr(docstore, "_dict", {}) or {}
-        ordered = [mapping[id_map[i]] for i in sorted(id_map) if id_map[i] in mapping]
-        if not ordered:
-            ordered = list(mapping.values())
-        docs = [
-            Document(page_content=doc.page_content, metadata=dict(doc.metadata))
-            for doc in ordered
-        ]
+        order = sorted(id_map, key=lambda key: int(key))
+    except (TypeError, ValueError):
+        order = list(id_map)
+    ordered = [mapping[id_map[i]] for i in order if id_map[i] in mapping]
+    if not ordered:
+        ordered = list(mapping.values())
+    return ordered
+
+
+def _backfill_from_faiss(vector_store: FAISS) -> list[dict]:
+    """Rebuild docstore records from an existing FAISS index in place.
+
+    The original documents in the FAISS docstore are mutated so retrieval
+    returns the same deterministic metadata that is written to JSONL.
+    """
+    try:
+        docs = _faiss_docs_in_order(vector_store)
     except Exception as exc:
         print(f"Warning: could not backfill docstore from FAISS: {exc}")
+        docs = []
 
     ensure_chunks_metadata(docs)
     return docs_to_records(docs)
 
 
+def _reconcile_faiss_metadata(vector_store: FAISS, records: list[dict]) -> bool:
+    """Copy JSONL citation metadata onto the retrievable FAISS documents."""
+    docs = _faiss_docs_in_order(vector_store)
+    if len(docs) != len(records):
+        return False
+
+    ensure_chunks_metadata(docs)
+    by_id = {
+        record.get("chunk_id"): record
+        for record in records
+        if record.get("chunk_id")
+    }
+    for doc in docs:
+        record = by_id.get(doc.metadata.get("chunk_id"))
+        if record and record.get("metadata"):
+            doc.metadata = dict(record["metadata"])
+    return True
+
+
 def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
-    """Load FAISS and its docstore, backfilling missing metadata in memory."""
+    """Load FAISS and its docstore, repairing metadata in both directions."""
     path = db_path or config.DB_PATH
     vector_store = FAISS.load_local(
         path,
@@ -195,4 +235,6 @@ def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
             "rebuilding docstore from the index."
         )
         records = _backfill_from_faiss(vector_store)
+    else:
+        _reconcile_faiss_metadata(vector_store, records)
     return vector_store, records

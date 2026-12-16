@@ -44,6 +44,7 @@ def test_health_check():
     data = response.json()
     assert "uptime" in data
     assert "vectors" in data
+    assert data["vectors"] == 42
     assert "pdfs" in data
 
 def test_query_valid_input():

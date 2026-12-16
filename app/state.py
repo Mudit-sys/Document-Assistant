@@ -19,24 +19,35 @@ class BrainState:
         self.docstore: list[dict] = []
         self.pipelines: dict = {}
         self.graph = None
+        self.load_error: str | None = None
+
+    def index_exists(self) -> bool:
+        """True if any persisted index artifact exists on disk."""
+        return any(
+            os.path.exists(os.path.join(config.DB_PATH, name))
+            for name in ("index.faiss", "index.pkl", "chunks.jsonl")
+        )
 
     def ensure_loaded(self):
         """Lazy-load the AI brain only when needed to save RAM at startup."""
         if self.vector_store is None:
             print("Lazy-loading AI Brain into memory...")
             try:
-                if os.path.exists(config.DB_PATH):
+                if self.index_exists():
                     from app.pipelines.naive import create_rag_chain
 
                     self.vector_store, self.docstore = load_store(config.DB_PATH)
                     self.rag_chain = create_rag_chain(self.vector_store)
+                    self.load_error = None
                 else:
+                    self.load_error = None
                     print("No local database found. Brain will initialize on first upload.")
             except Exception as e:
                 print(f"Warning: Failed to lazy-load brain: {e}")
                 self.vector_store = None
                 self.rag_chain = None
                 self.docstore = []
+                self.load_error = str(e)
         return self.vector_store
 
     def reset(self):
@@ -46,6 +57,7 @@ class BrainState:
         self.docstore = []
         self.pipelines = {}
         self.graph = None
+        self.load_error = None
 
 
 brain = BrainState()

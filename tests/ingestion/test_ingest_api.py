@@ -36,6 +36,10 @@ def _patch_store(monkeypatch, created):
         return MagicMock()
 
     monkeypatch.setattr("app.api.ingest.create_store", fake_create)
+    monkeypatch.setattr(
+        "app.api.ingest._create_store_or_raise",
+        lambda chunks: fake_create(chunks, "unused"),
+    )
     monkeypatch.setattr("app.api.ingest.add_to_store", lambda *args: None)
     monkeypatch.setattr(
         "app.api.ingest.load_docstore", lambda path: [{"chunk_id": "sha1:test"}]
@@ -134,3 +138,85 @@ def test_wipe_clears_brain_state(tmp_path, monkeypatch):
     assert app_state.brain.vector_store is None
     assert app_state.brain.rag_chain is None
     assert app_state.brain.docstore == []
+
+
+def test_load_error_blocks_new_store_creation(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+    monkeypatch.setenv("RENDER", "1")
+    monkeypatch.setattr(
+        "langchain_community.document_loaders.PyMuPDFLoader", FakeLoader
+    )
+    app_state.brain.load_error = "corrupt docstore"
+    create_mock = MagicMock()
+    monkeypatch.setattr("app.api.ingest.create_store", create_mock)
+
+    response = client.post(
+        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+    )
+
+    assert response.status_code == 503
+    create_mock.assert_not_called()
+
+
+def test_scrape_does_not_overwrite_unreadable_index(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    app_state.brain.load_error = "corrupt docstore"
+    create_mock = MagicMock()
+    monkeypatch.setattr("app.api.ingest.create_store", create_mock)
+
+    class FakeResponse:
+        text = "<html><body>Hello scrape</body></html>"
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+    response = client.post("/api/scrape", data={"link": "https://example.com"})
+
+    assert response.status_code == 503
+    create_mock.assert_not_called()
+
+
+def test_wipe_reports_delete_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.ingest.DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path / "data"))
+    (tmp_path / "db").mkdir()
+    monkeypatch.setattr(
+        "app.api.ingest.shutil.rmtree",
+        MagicMock(side_effect=OSError("locked")),
+    )
+
+    response = client.post("/api/wipe")
+
+    assert response.status_code == 500
+    assert "Failed to wipe" in response.json()["detail"]
+
+
+def test_upload_keeps_faiss_and_docstore_aligned(tmp_path, monkeypatch):
+    from langchain_core.embeddings import FakeEmbeddings
+
+    from app.ingestion.index import create_store, load_docstore
+
+    monkeypatch.setattr("app.api.ingest.DB_PATH", str(tmp_path))
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("RENDER", "1")
+    monkeypatch.setattr(
+        "langchain_community.document_loaders.PyMuPDFLoader", FakeLoader
+    )
+    monkeypatch.setattr(
+        "app.ingestion.index.get_embeddings", lambda: FakeEmbeddings(size=8)
+    )
+    monkeypatch.setattr("app.api.ingest.brain.index_exists", lambda: False)
+    monkeypatch.setattr("app.api.ingest.create_store", create_store)
+    monkeypatch.setattr("app.api.ingest.load_docstore", load_docstore)
+    monkeypatch.setattr("app.api.ingest.create_rag_chain", lambda store: MagicMock())
+
+    response = client.post(
+        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+    )
+
+    assert response.status_code == 200
+    assert app_state.brain.vector_store.index.ntotal == 1
+    assert len(app_state.brain.docstore) == 1
+    assert app_state.brain.docstore[0]["chunk_id"] == (
+        app_state.brain.vector_store.docstore._dict[
+            app_state.brain.vector_store.index_to_docstore_id[0]
+        ].metadata["chunk_id"]
+    )

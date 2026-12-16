@@ -28,3 +28,26 @@ def test_ensure_loaded_missing_db_leaves_state_empty(monkeypatch):
 
     assert state_module.brain.vector_store is None
     assert state_module.brain.docstore == []
+
+
+def test_ensure_loaded_records_load_error(monkeypatch):
+    monkeypatch.setattr(state_module.os.path, "exists", lambda path: True)
+    monkeypatch.setattr(
+        state_module,
+        "load_store",
+        lambda path: (_ for _ in ()).throw(ValueError("bad jsonl")),
+    )
+    state_module.brain.reset()
+
+    state_module.brain.ensure_loaded()
+
+    assert state_module.brain.vector_store is None
+    assert state_module.brain.load_error == "bad jsonl"
+    state_module.brain.reset()
+
+
+def test_index_exists_detects_any_index_artifact(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_module.config, "DB_PATH", str(tmp_path))
+    assert state_module.brain.index_exists() is False
+    (tmp_path / "chunks.jsonl").write_text("", encoding="utf-8")
+    assert state_module.brain.index_exists() is True
