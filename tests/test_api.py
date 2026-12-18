@@ -310,6 +310,37 @@ def test_agentic_mode_dispatches_to_agentic_pipeline():
     assert data["mode"] == "agentic"
 
 
+def test_agentic_idk_does_not_trigger_legacy_web_fallback(monkeypatch):
+    fake_result = {
+        "answer": "I don't know based on the provided documents.",
+        "suggestions": [],
+        "citations": [],
+        "trace": [],
+        "latency_ms": 1,
+        "usage": {"llm_calls": 0, "retries": 0},
+    }
+    ask_api.PIPELINES["agentic"] = lambda request: fake_result
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("legacy web fallback must not run for agentic mode")
+
+    monkeypatch.setattr("app.api.ask._web_fallback", fail_if_called)
+    try:
+        response = client.post(
+            "/api/chat",
+            json={
+                "query": "question",
+                "mode": "agentic",
+                "allow_web_fallback": True,
+            },
+        )
+    finally:
+        ask_api.PIPELINES["agentic"] = ask_api.agentic_pipeline.run
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == fake_result["answer"]
+
+
 def test_advanced_mode_dispatches_to_advanced_pipeline():
     fake_result = {
         "answer": "Advanced answer",

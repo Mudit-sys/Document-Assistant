@@ -173,9 +173,13 @@ async def chat_endpoint(request: ChatRequest):
         sources = _sources_from_citations(citations)
         usage = dict(result.get("usage", {}))
 
-        if request.allow_web_fallback and (
-            "don't know" in answer.lower()
-            or "not present in the context" in answer.lower()
+        if (
+            request.mode != "agentic"
+            and request.allow_web_fallback
+            and (
+                "don't know" in answer.lower()
+                or "not present in the context" in answer.lower()
+            )
         ):
             answer, web_sources, suggestions, used_web = _web_fallback(
                 request, answer, suggestions
