@@ -202,8 +202,11 @@ def check(state: RAGState) -> RAGState:
         },
     )
     if parsed is None:
-        state["grounded"] = True
-        return append_trace(state, "check", "checker unavailable; accepted", {})
+        state["grounded"] = False
+        state["generation_attempts"] = state.get("generation_attempts", 0) + 1
+        return append_trace(
+            state, "check", "checker unavailable; ungrounded", {}
+        )
 
     grounded = parsed.get("grounded")
     if isinstance(grounded, str):

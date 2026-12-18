@@ -287,9 +287,27 @@ def test_unknown_mode_is_rejected_by_validation():
     assert response.status_code == 422
 
 
-def test_unimplemented_modes_return_501():
-    response = client.post("/api/chat", json={"query": "hello", "mode": "agentic"})
-    assert response.status_code == 501
+def test_agentic_mode_dispatches_to_agentic_pipeline():
+    fake_result = {
+        "answer": "Agentic answer",
+        "suggestions": ["follow up"],
+        "citations": [],
+        "trace": [{"step": "direct", "decision": "smalltalk"}],
+        "latency_ms": 1,
+        "usage": {"llm_calls": 1, "retries": 0},
+    }
+    ask_api.PIPELINES["agentic"] = lambda request: fake_result
+    try:
+        response = client.post(
+            "/api/chat", json={"query": "hello", "mode": "agentic"}
+        )
+    finally:
+        ask_api.PIPELINES["agentic"] = ask_api.agentic_pipeline.run
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["answer"] == "Agentic answer"
+    assert data["mode"] == "agentic"
 
 
 def test_advanced_mode_dispatches_to_advanced_pipeline():

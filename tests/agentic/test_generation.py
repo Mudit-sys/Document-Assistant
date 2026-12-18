@@ -70,7 +70,7 @@ def test_check_grounded_true_does_not_increment(monkeypatch):
     assert state.get("generation_attempts", 0) == 0
 
 
-def test_check_malformed_json_accepts_answer(monkeypatch):
+def test_check_malformed_json_is_treated_as_ungrounded(monkeypatch):
     _patch_llm(monkeypatch, ["bad", "still bad"])
     state = nodes.check(
         {
@@ -80,8 +80,8 @@ def test_check_malformed_json_accepts_answer(monkeypatch):
             "trace": [],
         }
     )
-    assert state["grounded"] is True
-    assert state.get("generation_attempts", 0) == 0
+    assert state["grounded"] is False
+    assert state["generation_attempts"] == 1
 
 
 def test_fallback_web_disabled_is_honest():

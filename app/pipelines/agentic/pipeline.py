@@ -8,11 +8,18 @@ from app import config
 from app.pipelines.agentic.graph import get_graph
 from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
 
-LLM_STEPS = {"analyze", "rewrite", "grade", "generate", "check", "direct", "fallback"}
+LLM_STEPS = {"analyze", "rewrite", "grade", "generate", "check", "direct"}
 
 
-def _usage(trace: list[dict], retrieval_attempts: int, generation_attempts: int) -> dict:
+def _usage(
+    trace: list[dict],
+    retrieval_attempts: int,
+    generation_attempts: int,
+    used_web_fallback: bool = False,
+) -> dict:
     llm_calls = sum(1 for step in trace if step.get("step") in LLM_STEPS)
+    if used_web_fallback:
+        llm_calls += 1
     return {
         "llm_calls": llm_calls,
         "retries": retrieval_attempts + generation_attempts,
@@ -47,6 +54,7 @@ def run(request: PipelineRequest) -> PipelineResult:
                 trace,
                 final_state.get("retrieval_attempts", 0),
                 final_state.get("generation_attempts", 0),
+                final_state.get("used_web_fallback", False),
             ),
         )
     except FuturesTimeout:

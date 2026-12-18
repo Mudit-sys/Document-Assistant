@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.pipelines import advanced, naive
+from app.pipelines.agentic import pipeline as agentic_pipeline
 from app.pipelines.base import PipelineRequest
 from app.state import brain
 from app.suggestions import DELIMITER, split_raw_answer, suggestion_suffix
@@ -33,7 +34,7 @@ class ChatRequest(BaseModel):
 PIPELINES = {
     "naive": naive.run,
     "advanced": advanced.run,
-    # Phase 3 registers "agentic" here.
+    "agentic": agentic_pipeline.run,
 }
 
 

@@ -68,14 +68,32 @@ This writes `faiss_index/index.faiss`, `index.pkl`, and `chunks.jsonl`. Each chu
 
 - `naive` (default): dense FAISS top-3 retrieval.
 - `advanced`: BM25 + dense candidates fused with reciprocal rank fusion, then reranked by `cross-encoder/ms-marco-MiniLM-L-6-v2` (top 20 → top 4).
+- `agentic`: a LangGraph state machine that routes greetings, rewrites queries, grades retrieval relevance, generates with citations, checks groundedness, and retries within hard caps. Set `allow_web_fallback: false` to return an honest "not found" instead of searching the web.
 
 ```bash
 curl -X POST http://localhost:8080/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"query": "What is retrieval-augmented generation?", "mode": "advanced"}'
+  -d '{"query": "What is retrieval-augmented generation?", "mode": "agentic"}'
 ```
 
 Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `POST /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
+
+Agentic guardrails: `AGENT_MAX_RETRIEVAL=2`, `AGENT_MAX_GENERATION=2`, `AGENT_TOTAL_TIMEOUT_S=90`, and structured JSON parsing with one retry. The `trace` field shows each node's decision.
+
+```mermaid
+flowchart LR
+  A[analyze] -->|direct| D[direct]
+  A -->|retrieve| R[rewrite]
+  R --> T[retrieve]
+  T --> G[grade]
+  G -->|relevant| N[generate]
+  G -->|retry < 2| R
+  G -->|retries exhausted| F[fallback]
+  N --> C[check]
+  C -->|grounded| E[answer]
+  C -->|retry < 2| N
+  C -->|retries exhausted| E
+```
 
 ### 4. Launch the React GUI
 
