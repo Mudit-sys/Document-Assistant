@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from app import state as app_state
 from app.pipelines import advanced
@@ -119,5 +121,69 @@ def test_advanced_falls_back_when_reranker_fails(monkeypatch):
 
     rerank_step = next(step for step in result["trace"] if step["step"] == "rerank")
     assert rerank_step["decision"] == "fallback to fused"
+    assert "RuntimeError" in rerank_step["detail"]["error"]
     assert result["answer"] == "Answer"
     assert result["citations"]
+
+
+def test_advanced_handles_empty_store_and_docstore(monkeypatch):
+    app_state.brain.reset()
+    monkeypatch.setattr(
+        advanced,
+        "get_llm",
+        lambda temperature=0: FakeListChatModel(responses=["No docs.|||Q1?"]),
+    )
+    try:
+        result = advanced.run(
+            {
+                "query": "anything",
+                "prompt_suffix": "",
+                "chat_history": "",
+                "language": "English",
+            }
+        )
+    finally:
+        app_state.brain.reset()
+
+    assert result["answer"] == "No docs."
+    assert result["citations"] == []
+    assert [step["step"] for step in result["trace"]] == [
+        "dense",
+        "sparse",
+        "rrf",
+        "rerank",
+        "generate",
+    ]
+
+
+def test_advanced_passes_suffix_and_history_to_llm(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    calls = []
+
+    def fake_llm(prompt_value):
+        calls.append(str(prompt_value))
+        return AIMessage(content="Answer|||Q1?")
+
+    monkeypatch.setattr(
+        advanced,
+        "get_llm",
+        lambda temperature=0: RunnableLambda(fake_llm),
+    )
+    monkeypatch.setattr(advanced, "rerank", lambda query, candidates, top_k: [])
+    try:
+        advanced.run(
+            {
+                "query": "retrieval",
+                "prompt_suffix": " SUFFIX_INSTRUCTION",
+                "chat_history": "User: earlier question",
+                "language": "English",
+            }
+        )
+        assert app_state.brain.bm25 is not None
+    finally:
+        app_state.brain.reset()
+
+    assert "SUFFIX_INSTRUCTION" in calls[0]
+    assert "User: earlier question" in calls[0]

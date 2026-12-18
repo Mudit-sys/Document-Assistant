@@ -144,7 +144,7 @@ async def chat_endpoint(request: ChatRequest):
         if request.mode not in PIPELINES:
             raise HTTPException(
                 status_code=501,
-                detail=f"Mode '{request.mode}' is not available yet. Use 'naive' for now.",
+                detail=f"Mode '{request.mode}' is not available yet. Use 'naive' or 'advanced' for now.",
             )
 
         if not brain.rag_chain:

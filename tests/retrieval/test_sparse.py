@@ -45,3 +45,32 @@ def test_bm25_ranks_matching_document_first():
     assert results[0]["channel"] == "sparse"
     assert results[0]["rank"] == 0
     assert results[0]["score"] > results[1]["score"]
+
+
+def test_bm25_absent_terms_return_empty():
+    records = _records()
+    index = build_bm25(records)
+    assert bm25_search(index, records, "zzzzunknown") == []
+
+
+def test_bm25_one_record_nonmatching_query_returns_empty():
+    records = [_records()[0]]
+    index = build_bm25(records)
+    assert bm25_search(index, records, "cooking") == []
+
+
+def test_bm25_all_untokenizable_corpus_returns_none():
+    records = [
+        {"chunk_id": "x", "page_content": "!!!", "metadata": {}},
+        {"chunk_id": "y", "page_content": "", "metadata": {}},
+    ]
+    assert build_bm25(records) is None
+    assert bm25_search(None, records, "anything") == []
+
+
+def test_bm25_k_limits_and_zero():
+    records = _records()
+    index = build_bm25(records)
+    assert len(bm25_search(index, records, "retrieval", k=1)) == 1
+    assert bm25_search(index, records, "retrieval", k=0) == []
+    assert len(bm25_search(index, records, "retrieval", k=99)) == 3

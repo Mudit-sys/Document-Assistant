@@ -1,5 +1,6 @@
 """Reciprocal rank fusion tests."""
 
+import pytest
 from langchain_core.documents import Document
 
 from app.retrieval.hybrid import reciprocal_rank_fusion
@@ -31,6 +32,9 @@ def test_rrf_merges_shared_docs_and_orders_by_combined_score():
     ]
     assert [item["rank"] for item in fused] == [0, 1, 2]
     assert all(item["channel"] == "hybrid" for item in fused)
+    assert fused[0]["score"] == pytest.approx(1 / 61 + 1 / 62)
+    assert fused[1]["score"] == pytest.approx(1 / 61)
+    assert fused[2]["score"] == pytest.approx(1 / 62)
     assert fused[0]["score"] > fused[1]["score"] > fused[2]["score"]
 
 
@@ -52,3 +56,21 @@ def test_rrf_truncates_to_top_n():
     dense = [_scored(str(i), str(i), i, "dense") for i in range(10)]
     fused = reciprocal_rank_fusion(dense, [], top_n=3)
     assert len(fused) == 3
+
+
+def test_rrf_missing_chunk_id_uses_content_key():
+    first = {
+        "document": Document(page_content="same", metadata={}),
+        "score": 1.0,
+        "channel": "dense",
+        "rank": 0,
+    }
+    duplicate = {
+        "document": Document(page_content="same", metadata={}),
+        "score": 0.5,
+        "channel": "sparse",
+        "rank": 0,
+    }
+    fused = reciprocal_rank_fusion([first], [duplicate])
+    assert len(fused) == 1
+    assert fused[0]["score"] == pytest.approx(1 / 61 + 1 / 61)

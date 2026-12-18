@@ -19,6 +19,8 @@ def build_bm25(records: list[dict]) -> BM25Okapi | None:
     if not records:
         return None
     corpus = [tokenize(record.get("page_content", "")) for record in records]
+    if not any(corpus):
+        return None
     return BM25Okapi(corpus)
 
 
@@ -32,7 +34,11 @@ def bm25_search(
     if index is None or not records or k <= 0:
         return []
 
-    scores = index.get_scores(tokenize(query))
+    query_tokens = tokenize(query)
+    if not query_tokens or not any(token in index.idf for token in query_tokens):
+        return []
+
+    scores = index.get_scores(query_tokens)
     ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
     return [
         {

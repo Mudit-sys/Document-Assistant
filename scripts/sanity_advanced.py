@@ -11,6 +11,7 @@ from app.ingestion.index import load_store
 from app.retrieval.dense import dense_search
 from app.retrieval.hybrid import reciprocal_rank_fusion
 from app.retrieval.sparse import bm25_search, build_bm25
+from app import config
 
 
 def main() -> int:
@@ -18,13 +19,17 @@ def main() -> int:
     vector_store, records = load_store()
     bm25 = build_bm25(records)
 
-    dense = dense_search(vector_store, query, k=20)
-    sparse = bm25_search(bm25, records, query, k=20)
-    fused = reciprocal_rank_fusion(dense, sparse, top_n=10)
+    dense = dense_search(vector_store, query, k=config.RETRIEVAL_TOP_N)
+    sparse = bm25_search(bm25, records, query, k=config.RETRIEVAL_TOP_N)
+    fused = reciprocal_rank_fusion(dense, sparse, top_n=config.RETRIEVAL_TOP_N)
+    reranked = fused[: config.RERANK_FINAL_K]
 
     print(f"Query: {query}")
-    print(f"dense={len(dense)} sparse={len(sparse)} fused={len(fused)}")
-    for item in fused:
+    print(
+        f"dense={len(dense)} sparse={len(sparse)} "
+        f"fused={len(fused)} reranked={len(reranked)}"
+    )
+    for item in reranked:
         metadata = item["document"].metadata
         print(
             f"  {item['rank']}: {metadata.get('chunk_id')} "

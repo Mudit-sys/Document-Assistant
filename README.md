@@ -75,7 +75,7 @@ curl -X POST http://localhost:8080/api/chat \
   -d '{"query": "What is retrieval-augmented generation?", "mode": "advanced"}'
 ```
 
-Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `GET /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
+Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `POST /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
 
 ### 4. Launch the React GUI
 
