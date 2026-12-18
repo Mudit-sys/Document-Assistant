@@ -131,12 +131,21 @@ def grade(state: RAGState) -> RAGState:
         )
 
     relevant = []
+    seen_indices = set()
     for item in grades:
         if not isinstance(item, dict):
             continue
-        index = item.get("index")
+        try:
+            index = int(item.get("index"))
+        except (TypeError, ValueError):
+            continue
         verdict = str(item.get("relevant", "")).lower()
-        if isinstance(index, int) and 0 <= index < len(candidates) and verdict == "yes":
+        if (
+            0 <= index < len(candidates)
+            and verdict == "yes"
+            and index not in seen_indices
+        ):
+            seen_indices.add(index)
             relevant.append(candidates[index])
 
     state["documents"] = relevant

@@ -48,6 +48,18 @@ def test_grade_malformed_json_keeps_candidates(monkeypatch):
     assert state.get("retrieval_attempts", 0) == 0
 
 
+def test_grade_accepts_string_indices_and_dedupes(monkeypatch):
+    _patch_llm(
+        monkeypatch,
+        [
+            '{"grades": [{"index": "0", "relevant": "yes"}, '
+            '{"index": 0, "relevant": "yes"}, {"index": 1, "relevant": "no"}]}'
+        ],
+    )
+    state = nodes.grade({"candidates": _docs(), "question": "q", "trace": []})
+    assert [doc.metadata["chunk_id"] for doc in state["documents"]] == ["a"]
+
+
 def test_grade_no_candidates_increments_retry():
     state = nodes.grade({"candidates": [], "question": "q", "trace": []})
     assert state["documents"] == []
