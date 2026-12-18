@@ -12,15 +12,22 @@ from app.llm import get_llm
 from app.pipelines.agentic.json_utils import invoke_json
 from app.pipelines.agentic.prompts import (
     ANALYZER_PROMPT,
+    DIRECT_PROMPT,
+    GENERATOR_PROMPT,
     GRADER_PROMPT,
+    GROUNDEDNESS_PROMPT,
     REWRITER_PROMPT,
+    STRICT_GENERATOR_PROMPT,
+    WEB_FALLBACK_PROMPT,
 )
 from app.pipelines.agentic.state import RAGState
+from app.citations import parse_citations, render_context
 from app.retrieval.dense import dense_search
 from app.retrieval.hybrid import reciprocal_rank_fusion
 from app.retrieval.rerank import rerank
 from app.retrieval.sparse import bm25_search, build_bm25
 from app.state import brain
+from app.suggestions import split_raw_answer
 
 
 def append_trace(
@@ -144,16 +151,144 @@ def grade(state: RAGState) -> RAGState:
 
 
 def generate(state: RAGState) -> RAGState:
-    return append_trace(state, "generate", "stub")
+    documents = state.get("documents", [])
+    context, rendered_citations = render_context(documents)
+    question = state.get("question", "") + state.get("prompt_suffix", "")
+    attempts = state.get("generation_attempts", 0)
+
+    if attempts > 0:
+        prompt_text = STRICT_GENERATOR_PROMPT
+    else:
+        prompt_text = GENERATOR_PROMPT
+
+    chain = (
+        PromptTemplate.from_template(prompt_text)
+        | get_llm(temperature=0)
+        | StrOutputParser()
+    )
+    raw_answer = chain.invoke(
+        {
+            "chat_history": state.get("chat_history", ""),
+            "context": context,
+            "question": question,
+            "unsupported_claims": "\n".join(state.get("unsupported_claims", [])),
+        }
+    )
+    answer, suggestions = split_raw_answer(raw_answer)
+    citations = parse_citations(answer, rendered_citations)
+    if not citations:
+        citations = _public_citations(rendered_citations)
+
+    state["generation"] = answer
+    state["suggestions"] = suggestions
+    state["citations"] = citations
+    return append_trace(
+        state,
+        "generate",
+        f"attempt {attempts + 1}",
+        {"context_chunks": len(documents)},
+    )
 
 
 def check(state: RAGState) -> RAGState:
-    return append_trace(state, "check", "stub")
+    documents = state.get("documents", [])
+    context, _ = render_context(documents)
+    parsed = invoke_json(
+        _json_chain(GROUNDEDNESS_PROMPT),
+        {
+            "context": context,
+            "question": state.get("question", ""),
+            "answer": state.get("generation", ""),
+        },
+    )
+    if parsed is None:
+        state["grounded"] = True
+        return append_trace(state, "check", "checker unavailable; accepted", {})
+
+    grounded = parsed.get("grounded")
+    if isinstance(grounded, str):
+        grounded = grounded.lower() == "true"
+    state["grounded"] = bool(grounded)
+    claims = parsed.get("unsupported_claims") or []
+    state["unsupported_claims"] = claims if isinstance(claims, list) else []
+
+    if not state["grounded"]:
+        state["generation_attempts"] = state.get("generation_attempts", 0) + 1
+    return append_trace(
+        state,
+        "check",
+        "grounded" if state["grounded"] else "ungrounded",
+        {"unsupported_claims": len(state["unsupported_claims"])},
+    )
+
+
+def _web_search(query: str) -> str:
+    from langchain_community.tools import DuckDuckGoSearchRun
+
+    return DuckDuckGoSearchRun().run(query)
 
 
 def fallback(state: RAGState) -> RAGState:
-    return append_trace(state, "fallback", "stub")
+    question = state.get("question", "")
+    if state.get("allow_web_fallback", True):
+        try:
+            web_data = _web_search(question)
+            chain = (
+                PromptTemplate.from_template(WEB_FALLBACK_PROMPT)
+                | get_llm(temperature=0)
+                | StrOutputParser()
+            )
+            raw_answer = chain.invoke(
+                {
+                    "question": question + state.get("prompt_suffix", ""),
+                    "web_data": web_data[:3000],
+                }
+            )
+            answer, suggestions = split_raw_answer(raw_answer)
+            state["generation"] = answer
+            state["suggestions"] = suggestions
+            state["citations"] = []
+            state["used_web_fallback"] = True
+            return append_trace(state, "fallback", "web", {})
+        except Exception as exc:
+            state["used_web_fallback"] = False
+            state["generation"] = (
+                "I don't know based on the provided documents."
+            )
+            state["suggestions"] = []
+            state["citations"] = []
+            return append_trace(
+                state,
+                "fallback",
+                "web failed; honest answer",
+                {"error": f"{type(exc).__name__}: {exc}"},
+            )
+
+    state["used_web_fallback"] = False
+    state["generation"] = "I don't know based on the provided documents."
+    state["suggestions"] = []
+    state["citations"] = []
+    return append_trace(state, "fallback", "honest answer", {})
 
 
 def direct(state: RAGState) -> RAGState:
-    return append_trace(state, "direct", "stub")
+    chain = (
+        PromptTemplate.from_template(DIRECT_PROMPT)
+        | get_llm(temperature=0)
+        | StrOutputParser()
+    )
+    raw_answer = chain.invoke(
+        {"question": state.get("question", "") + state.get("prompt_suffix", "")}
+    )
+    answer, suggestions = split_raw_answer(raw_answer)
+    state["generation"] = answer
+    state["suggestions"] = suggestions
+    state["citations"] = []
+    return append_trace(state, "direct", "smalltalk", {})
+
+
+def _public_citations(citations: list[dict]) -> list[dict]:
+    return [
+        {key: value for key, value in citation.items() if key != "marker"}
+        for citation in citations
+    ]

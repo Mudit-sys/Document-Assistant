@@ -15,6 +15,8 @@ class RAGState(TypedDict, total=False):
     documents: list[Document]
     generation: str
     citations: list[dict]
+    suggestions: list[str]
+    unsupported_claims: list[str]
     retrieval_attempts: int
     generation_attempts: int
     used_web_fallback: bool
