@@ -81,12 +81,20 @@ def run(request: PipelineRequest) -> PipelineResult:
     )
 
     rerank_started = time.perf_counter()
-    reranked = rerank(query, fused, top_k=config.RERANK_FINAL_K)
+    try:
+        reranked = rerank(query, fused, top_k=config.RERANK_FINAL_K)
+        rerank_decision = f"{len(reranked)} kept"
+    except Exception:
+        reranked = [
+            {**item, "channel": "rrf_fallback", "rank": rank}
+            for rank, item in enumerate(fused[: config.RERANK_FINAL_K])
+        ]
+        rerank_decision = "fallback to fused"
     trace.append(
         _stage(
             "rerank",
             rerank_started,
-            f"{len(reranked)} kept",
+            rerank_decision,
             {"top_k": config.RERANK_FINAL_K},
         )
     )

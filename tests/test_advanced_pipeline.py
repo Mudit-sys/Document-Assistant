@@ -88,3 +88,36 @@ def test_advanced_run_returns_uniform_result(monkeypatch):
     assert result["usage"]["llm_calls"] == 1
     steps = [entry["step"] for entry in result["trace"]]
     assert steps == ["dense", "sparse", "rrf", "rerank", "generate"]
+
+
+def test_advanced_falls_back_when_reranker_fails(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("reranker unavailable")
+
+    monkeypatch.setattr(advanced, "rerank", fail)
+    monkeypatch.setattr(
+        advanced,
+        "get_llm",
+        lambda temperature=0: FakeListChatModel(responses=["Answer|||Q1?"]),
+    )
+
+    try:
+        result = advanced.run(
+            {
+                "query": "retrieval",
+                "prompt_suffix": "",
+                "chat_history": "",
+                "language": "English",
+            }
+        )
+    finally:
+        app_state.brain.reset()
+
+    rerank_step = next(step for step in result["trace"] if step["step"] == "rerank")
+    assert rerank_step["decision"] == "fallback to fused"
+    assert result["answer"] == "Answer"
+    assert result["citations"]
