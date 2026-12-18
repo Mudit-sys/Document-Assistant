@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.pipelines import naive
+from app.pipelines import advanced, naive
 from app.pipelines.base import PipelineRequest
 from app.state import brain
 from app.suggestions import DELIMITER, split_raw_answer, suggestion_suffix
@@ -32,7 +32,8 @@ class ChatRequest(BaseModel):
 
 PIPELINES = {
     "naive": naive.run,
-    # Phase 2/3 register "advanced" and "agentic" here.
+    "advanced": advanced.run,
+    # Phase 3 registers "agentic" here.
 }
 
 

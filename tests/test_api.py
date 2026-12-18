@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from app.main import app
 from app import state as app_state
+from app.api import ask as ask_api
 from app.api import auth as auth_api
 
 client = TestClient(app)
@@ -287,9 +288,31 @@ def test_unknown_mode_is_rejected_by_validation():
 
 
 def test_unimplemented_modes_return_501():
-    for mode in ("advanced", "agentic"):
-        response = client.post("/api/chat", json={"query": "hello", "mode": mode})
-        assert response.status_code == 501
+    response = client.post("/api/chat", json={"query": "hello", "mode": "agentic"})
+    assert response.status_code == 501
+
+
+def test_advanced_mode_dispatches_to_advanced_pipeline():
+    fake_result = {
+        "answer": "Advanced answer",
+        "suggestions": ["follow up"],
+        "citations": [],
+        "trace": [{"step": "generate", "decision": "answered"}],
+        "latency_ms": 1,
+        "usage": {"llm_calls": 1, "retries": 0},
+    }
+    ask_api.PIPELINES["advanced"] = lambda request: fake_result
+    try:
+        response = client.post(
+            "/api/chat", json={"query": "hello", "mode": "advanced"}
+        )
+    finally:
+        ask_api.PIPELINES["advanced"] = ask_api.advanced.run
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["answer"] == "Advanced answer"
+    assert data["mode"] == "advanced"
 
 
 def test_web_fallback_clears_document_citations(monkeypatch):
