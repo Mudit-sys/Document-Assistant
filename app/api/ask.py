@@ -162,6 +162,7 @@ async def chat_endpoint(request: ChatRequest):
             chat_history=request.chat_history,
             language=request.language,
             mode=request.mode,
+            allow_web_fallback=request.allow_web_fallback,
         )
         result = PIPELINES[request.mode](pipeline_request)
         answer = result["answer"]

@@ -17,3 +17,4 @@ beautifulsoup4
 python-dotenv
 sentence-transformers
 rank_bm25
+langgraph

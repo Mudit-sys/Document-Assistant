@@ -30,6 +30,7 @@ class PipelineRequest(TypedDict, total=False):
     chat_history: str
     language: str
     mode: str
+    allow_web_fallback: bool
 
 
 class PipelineResult(TypedDict):
