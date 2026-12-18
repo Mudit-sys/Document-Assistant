@@ -16,3 +16,4 @@ youtube-transcript-api
 beautifulsoup4
 python-dotenv
 sentence-transformers
+rank_bm25

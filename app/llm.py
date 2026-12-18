@@ -23,6 +23,7 @@ from app import config
 
 _embeddings = None
 _llm = None
+_reranker = None
 
 
 def get_embeddings():
@@ -40,3 +41,13 @@ def get_llm(model_name=None, temperature=0.4):
         print(f"Initializing shared LLM: {model_name}...")
         _llm = ChatGroq(temperature=temperature, model_name=model_name)
     return _llm
+
+
+def get_reranker():
+    global _reranker
+    if _reranker is None:
+        from sentence_transformers import CrossEncoder
+
+        print(f"Loading shared reranker: {config.RERANKER_MODEL}...")
+        _reranker = CrossEncoder(config.RERANKER_MODEL)
+    return _reranker

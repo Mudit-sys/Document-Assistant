@@ -1,6 +1,12 @@
 from fastembed import TextEmbedding
-import os
+from sentence_transformers import CrossEncoder
 
-print("Pre-downloading FastEmbed model: BAAI/bge-small-en-v1.5 ...")
-model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-print("✅ Model downloaded and ready.")
+from app import config
+
+print(f"Pre-downloading FastEmbed model: {config.EMBEDDING_MODEL} ...")
+model = TextEmbedding(model_name=config.EMBEDDING_MODEL)
+print("✅ Embedding model downloaded and ready.")
+
+print(f"Pre-downloading reranker: {config.RERANKER_MODEL} ...")
+reranker = CrossEncoder(config.RERANKER_MODEL)
+print("✅ Reranker downloaded and ready.")
