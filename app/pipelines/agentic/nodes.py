@@ -12,6 +12,7 @@ from app.llm import get_llm
 from app.pipelines.agentic.json_utils import invoke_json
 from app.pipelines.agentic.prompts import (
     ANALYZER_PROMPT,
+    GRADER_PROMPT,
     REWRITER_PROMPT,
 )
 from app.pipelines.agentic.state import RAGState
@@ -98,7 +99,48 @@ def retrieve(state: RAGState) -> RAGState:
 
 
 def grade(state: RAGState) -> RAGState:
-    return append_trace(state, "grade", "stub")
+    candidates = state.get("candidates", [])
+    question = state.get("rewritten_question") or state.get("question", "")
+    if not candidates:
+        state["documents"] = []
+        state["retrieval_attempts"] = state.get("retrieval_attempts", 0) + 1
+        return append_trace(state, "grade", "no candidates", {"relevant": 0})
+
+    excerpts = "\n\n".join(
+        f"[{index}] {document.page_content}"
+        for index, document in enumerate(candidates)
+    )
+    parsed = invoke_json(
+        _json_chain(GRADER_PROMPT),
+        {"question": question, "excerpts": excerpts},
+    )
+    grades = (parsed or {}).get("grades")
+    if not isinstance(grades, list):
+        # Grader failure is conservative: keep candidates rather than drop
+        # every document and force a retry.
+        state["documents"] = list(candidates)
+        return append_trace(
+            state, "grade", "grader unavailable; kept candidates", {}
+        )
+
+    relevant = []
+    for item in grades:
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        verdict = str(item.get("relevant", "")).lower()
+        if isinstance(index, int) and 0 <= index < len(candidates) and verdict == "yes":
+            relevant.append(candidates[index])
+
+    state["documents"] = relevant
+    if len(relevant) < config.MIN_RELEVANT_CHUNKS:
+        state["retrieval_attempts"] = state.get("retrieval_attempts", 0) + 1
+    return append_trace(
+        state,
+        "grade",
+        f"{len(relevant)} relevant",
+        {"retrieval_attempts": state.get("retrieval_attempts", 0)},
+    )
 
 
 def generate(state: RAGState) -> RAGState:
