@@ -55,6 +55,7 @@ def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
     )
     created = {}
     _patch_store(monkeypatch, created)
+    app_state.brain.bm25 = MagicMock()
 
     response = client.post(
         "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
@@ -65,6 +66,7 @@ def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
     assert chunk.metadata["chunk_id"].startswith("sha1:")
     assert chunk.metadata["source_file"] == "a.pdf"
     assert app_state.brain.docstore == [{"chunk_id": "sha1:test"}]
+    assert app_state.brain.bm25 is None
 
 
 def test_upload_appends_to_existing_store(tmp_path, monkeypatch):

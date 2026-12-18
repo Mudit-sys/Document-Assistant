@@ -74,9 +74,10 @@ def run(request: PipelineRequest) -> PipelineResult:
         _stage("sparse", sparse_started, f"{len(sparse)} candidates", {"k": config.RETRIEVAL_TOP_N})
     )
 
+    fused_started = time.perf_counter()
     fused = reciprocal_rank_fusion(dense, sparse, top_n=config.RETRIEVAL_TOP_N)
     trace.append(
-        _stage("rrf", sparse_started, f"{len(fused)} fused", {"k": 60})
+        _stage("rrf", fused_started, f"{len(fused)} fused", {"k": 60})
     )
 
     rerank_started = time.perf_counter()

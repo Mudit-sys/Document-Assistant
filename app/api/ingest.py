@@ -24,6 +24,12 @@ def _create_store_or_raise(chunks):
     return create_store(chunks, DB_PATH)
 
 
+def _refresh_docstore():
+    """Reload docstore state and invalidate the derived BM25 index."""
+    brain.docstore = load_docstore(DB_PATH)
+    brain.bm25 = None
+
+
 @router.post("/api/upload")
 async def upload_document(file: UploadFile = File(...)):
     """
@@ -58,7 +64,7 @@ async def upload_document(file: UploadFile = File(...)):
             brain.vector_store = _create_store_or_raise(new_chunks)
         else:
             add_to_store(brain.vector_store, new_chunks, DB_PATH)
-        brain.docstore = load_docstore(DB_PATH)
+        _refresh_docstore()
 
         # Refresh the RAG chain with the updated vector store
         brain.rag_chain = create_rag_chain(brain.vector_store)
@@ -135,7 +141,7 @@ async def process_youtube(link: str = Form(...)):
             add_to_store(brain.vector_store, splits, DB_PATH)
         else:
             brain.vector_store = _create_store_or_raise(splits)
-        brain.docstore = load_docstore(DB_PATH)
+        _refresh_docstore()
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
@@ -204,7 +210,7 @@ async def scrape_website(link: str = Form(...)):
             add_to_store(brain.vector_store, splits, DB_PATH)
         else:
             brain.vector_store = _create_store_or_raise(splits)
-        brain.docstore = load_docstore(DB_PATH)
+        _refresh_docstore()
         brain.rag_chain = create_rag_chain(brain.vector_store)
 
         return {"success": True, "message": "Website scraped successfully"}
