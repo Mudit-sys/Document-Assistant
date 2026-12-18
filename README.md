@@ -62,7 +62,22 @@ python scripts/ingest_corpus.py
 
 This writes `faiss_index/index.faiss`, `index.pkl`, and `chunks.jsonl`. Each chunk gets a deterministic `chunk_id`, `source_file`, `page`, `ordinal`, and `content_hash`, so citation IDs stay stable across rebuilds.
 
-### 3. Launch the React GUI
+### 3. Query modes
+
+`POST /api/chat` accepts `mode`:
+
+- `naive` (default): dense FAISS top-3 retrieval.
+- `advanced`: BM25 + dense candidates fused with reciprocal rank fusion, then reranked by `cross-encoder/ms-marco-MiniLM-L-6-v2` (top 20 → top 4).
+
+```bash
+curl -X POST http://localhost:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is retrieval-augmented generation?", "mode": "advanced"}'
+```
+
+Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `GET /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
+
+### 4. Launch the React GUI
 
 The frontend handles the Typewriter streaming, Voice Synthesizer, and RBAC authentication.
 
