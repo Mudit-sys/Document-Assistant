@@ -38,7 +38,11 @@ def test_rewrite_produces_standalone_query(monkeypatch):
 
 
 class FakeStore:
+    def __init__(self):
+        self.queries = []
+
     def similarity_search_with_score(self, query, k):
+        self.queries.append((query, k))
         return [
             (
                 Document(
@@ -52,7 +56,8 @@ class FakeStore:
 
 def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
     app_state.brain.reset()
-    app_state.brain.vector_store = FakeStore()
+    store = FakeStore()
+    app_state.brain.vector_store = store
     app_state.brain.docstore = [
         {
             "chunk_id": "sha1:a",
@@ -70,10 +75,15 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
             "metadata": {"chunk_id": "sha1:c", "source_file": "c.pdf", "page": 3},
         },
     ]
-    monkeypatch.setattr(
-        nodes,
-        "rerank",
-        lambda query, candidates, top_k: [
+    seen = {}
+
+    def fake_bm25(index, records, query, k):
+        seen["bm25_query"] = query
+        return []
+
+    def fake_rerank(query, candidates, top_k):
+        seen["rerank_query"] = query
+        return [
             {
                 "document": Document(
                     page_content="dense retrieval text",
@@ -83,8 +93,10 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
                 "channel": "reranked",
                 "rank": 0,
             }
-        ],
-    )
+        ]
+
+    monkeypatch.setattr(nodes, "bm25_search", fake_bm25)
+    monkeypatch.setattr(nodes, "rerank", fake_rerank)
     state = nodes.retrieve(
         {
             "question": "original",
@@ -94,6 +106,9 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
     )
     app_state.brain.reset()
 
+    assert store.queries[0][0] == "retrieval augmented"
+    assert seen["bm25_query"] == "retrieval augmented"
+    assert seen["rerank_query"] == "retrieval augmented"
     assert [doc.metadata["chunk_id"] for doc in state["candidates"]] == ["sha1:dense"]
     assert state["trace"][-1]["step"] == "retrieve"
 
