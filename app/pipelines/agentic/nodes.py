@@ -251,26 +251,22 @@ def check(state: RAGState) -> RAGState:
         on_call=lambda: _json_call(state),
     )
     if parsed is None:
-        state["grounded"] = False
-        state["unsupported_claims"] = []
-        _mark_generation_retry(state)
-        return append_trace(
-            state, "check", "checker unavailable; ungrounded", {}
-        )
+        grounded, claims = False, []
+        decision = "checker unavailable; ungrounded"
+    else:
+        grounded, claims = _parse_grounded(parsed)
+        decision = "grounded" if grounded else "ungrounded"
 
-    grounded, claims = _parse_grounded(parsed)
     state["grounded"] = grounded
     state["unsupported_claims"] = claims
-
-    if not state["grounded"]:
+    if not grounded:
         _mark_generation_retry(state)
     else:
         state["unverified"] = False
 
-    decision = "grounded" if state["grounded"] else "ungrounded"
     if state.get("unverified"):
         decision = "ungrounded (cap exhausted)"
-    return append_trace(
+    state = append_trace(
         state,
         "check",
         decision,
@@ -279,6 +275,14 @@ def check(state: RAGState) -> RAGState:
             "unverified": state.get("unverified", False),
         },
     )
+    if state.get("unverified"):
+        state = append_trace(
+            state,
+            "groundedness_exhausted",
+            "ungrounded",
+            {"generation_attempts": state.get("generation_attempts", 0)},
+        )
+    return state
 
 
 def _mark_generation_retry(state: RAGState) -> None:

@@ -1,6 +1,6 @@
 """Model cache tests."""
 
-from app import llm
+from app import config, llm
 
 
 def test_get_llm_caches_by_model_and_temperature(monkeypatch):
@@ -11,7 +11,7 @@ def test_get_llm_caches_by_model_and_temperature(monkeypatch):
             created.append(kwargs)
 
     monkeypatch.setattr(llm, "ChatGroq", FakeChat)
-    llm._llm_cache.clear()
+    monkeypatch.setattr(llm, "_llm_cache", {})
 
     first = llm.get_llm(temperature=0)
     same = llm.get_llm(temperature=0)
@@ -23,5 +23,6 @@ def test_get_llm_caches_by_model_and_temperature(monkeypatch):
     assert first is not other_model
     assert len(created) == 3
     assert created[0]["temperature"] == 0
+    assert created[0]["request_timeout"] == config.AGENT_TOTAL_TIMEOUT_S
     assert created[1]["temperature"] == 0.7
     assert created[2]["model_name"] == "other-model"

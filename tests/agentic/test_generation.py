@@ -120,6 +120,7 @@ def test_fallback_web_disabled_is_honest():
     )
     assert state["used_web_fallback"] is False
     assert "don't know" in state["generation"].lower()
+    assert state["citations"] == []
 
 
 def test_fallback_web_enabled_uses_search(monkeypatch):
@@ -133,6 +134,7 @@ def test_fallback_web_enabled_uses_search(monkeypatch):
     assert state["suggestions"] == ["Q1?"]
     assert state["citations"][0]["source_file"] == "Live Internet (DuckDuckGo Engine)"
     assert state["citations"][0]["page"] == "Web Search"
+    assert state["citations"][0]["excerpt"] == "web data..."
 
 
 def test_direct_smalltalk(monkeypatch):

@@ -121,7 +121,7 @@ def test_advanced_falls_back_when_reranker_fails(monkeypatch):
         app_state.brain.reset()
 
     rerank_step = next(step for step in result["trace"] if step["step"] == "rerank")
-    assert rerank_step["decision"] == "fallback to fused"
+    assert rerank_step["decision"].startswith("fallback to fused")
     assert "RuntimeError" in rerank_step["detail"]["error"]
     assert result["answer"] == "Answer"
     assert result["citations"]

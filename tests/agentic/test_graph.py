@@ -137,6 +137,8 @@ def test_graph_irrelevant_docs_retry_then_fallback(monkeypatch):
             '{"grades": [{"index": 0, "relevant": "no"}]}',
             '{"query": "retrieval augmented"}',
             '{"grades": [{"index": 0, "relevant": "no"}]}',
+            '{"query": "retrieval augmented"}',
+            '{"grades": [{"index": 0, "relevant": "no"}]}',
         ],
     )
     graph = graph_module.build_graph()
@@ -153,10 +155,10 @@ def test_graph_irrelevant_docs_retry_then_fallback(monkeypatch):
     )
     app_state.brain.reset()
 
-    assert final["retrieval_attempts"] == 2
+    assert final["retrieval_attempts"] == 3
     assert "don't know" in final["generation"].lower()
     assert final["used_web_fallback"] is False
-    assert len([s for s in final["trace"] if s["step"] == "grade"]) == 2
+    assert len([s for s in final["trace"] if s["step"] == "grade"]) == 3
 
 
 def test_pipeline_run_uses_graph_and_returns_uniform_result(monkeypatch):
@@ -192,25 +194,31 @@ def test_pipeline_returns_error_result_when_graph_build_fails(monkeypatch):
 
 
 def test_pipeline_usage_marks_unverified_answers(monkeypatch):
-    class FakeGraph:
-        def invoke(self, state):
-            return {
-                **state,
-                "generation": "unverified answer",
-                "unverified": True,
-                "grounded": False,
-                "generation_attempts": 2,
-                "_llm_calls": 4,
-                "trace": [],
-            }
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    monkeypatch.setattr(retrieval_pipeline, "rerank", _fixed_rerank)
+    responses = [
+        '{"route": "retrieve", "reason": "fact"}',
+        '{"query": "q"}',
+        '{"grades": [{"index": 0, "relevant": "yes"}]}',
+        "Answer1|||Q1?",
+        '{"grounded": false, "unsupported_claims": ["bad"]}',
+        "Answer2|||Q1?",
+        '{"grounded": false, "unsupported_claims": ["still bad"]}',
+    ]
+    _patch_llm(monkeypatch, responses)
+    try:
+        result = pipeline_module.run({"query": "q", "allow_web_fallback": False})
+    finally:
+        app_state.brain.reset()
 
-    monkeypatch.setattr(pipeline_module, "get_graph", lambda: FakeGraph())
-    result = pipeline_module.run({"query": "q"})
-
+    assert result["answer"] == "Answer2"
     assert result["usage"]["unverified"] is True
     assert result["usage"]["grounded"] is False
-    assert result["usage"]["llm_calls"] == 4
-    assert result["usage"]["retries"] == 2
+    assert any(
+        step["step"] == "groundedness_exhausted" for step in result["trace"]
+    )
 
 
 def test_pipeline_timeout_stops_subsequent_nodes(monkeypatch):
@@ -283,5 +291,6 @@ def test_graph_ungrounded_regenerates_until_cap(monkeypatch):
     assert final["unverified"] is True
     assert len([s for s in final["trace"] if s["step"] == "generate"]) == 2
     assert len([s for s in final["trace"] if s["step"] == "check"]) == 2
+    assert any(s["step"] == "groundedness_exhausted" for s in final["trace"])
     assert "Unsupported claims to avoid" in prompts[5]
     assert "bad claim" in prompts[5]

@@ -71,7 +71,7 @@ def retrieve_candidates(
             {**item, "channel": "rrf_fallback", "rank": rank}
             for rank, item in enumerate(fused[:rerank_k])
         ]
-        rerank_decision = "fallback to fused"
+        rerank_decision = f"fallback to fused ({type(exc).__name__})"
         rerank_error = f"{type(exc).__name__}: {exc}"
 
     if trace is not None:

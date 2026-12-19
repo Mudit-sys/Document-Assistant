@@ -32,6 +32,12 @@ def test_analyzer_prompt_biases_toward_retrieval():
     assert "retrieve" in ANALYZER_PROMPT
 
 
+def test_analyzer_routes_ambiguous_document_question_to_retrieve(monkeypatch):
+    _patch_llm(monkeypatch, ['{"route": "retrieve", "reason": "ambiguous"}'])
+    state = nodes.analyze({"question": "what about it?", "trace": []})
+    assert state["route"] == "retrieve"
+
+
 def test_rewrite_includes_previous_query_and_grader_reasons(monkeypatch):
     prompts = []
 
@@ -185,3 +191,66 @@ def test_retrieve_bm25_failure_keeps_dense_results(monkeypatch):
     assert "sparse_error" in state["trace"][-1]["detail"]
     assert state["trace"][-1]["detail"]["dense"] == 1
     assert state["trace"][-1]["detail"]["sparse"] == 0
+
+
+def test_retrieve_bm25_build_failure_degrades_to_dense(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = [
+        {
+            "chunk_id": "sha1:a",
+            "page_content": "retrieval",
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+        }
+    ]
+    monkeypatch.setattr(
+        retrieval_pipeline,
+        "build_bm25",
+        lambda records: (_ for _ in ()).throw(RuntimeError("build failed")),
+    )
+    monkeypatch.setattr(
+        retrieval_pipeline,
+        "rerank",
+        lambda query, candidates, top_k: [
+            {
+                "document": candidates[0]["document"],
+                "score": 1.0,
+                "channel": "reranked",
+                "rank": 0,
+            }
+        ],
+    )
+
+    state = nodes.retrieve(
+        {"question": "q", "rewritten_question": "q", "trace": []}
+    )
+    app_state.brain.reset()
+
+    assert state["candidates"]
+    assert "sparse_error" in state["trace"][-1]["detail"]
+
+
+def test_retrieve_reranker_failure_uses_fused_fallback(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = [
+        {
+            "chunk_id": "sha1:a",
+            "page_content": "retrieval",
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+        }
+    ]
+    monkeypatch.setattr(
+        retrieval_pipeline,
+        "rerank",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("rerank failed")),
+    )
+
+    state = nodes.retrieve(
+        {"question": "q", "rewritten_question": "q", "trace": []}
+    )
+    app_state.brain.reset()
+
+    assert state["candidates"]
+    assert state["trace"][-1]["decision"].startswith("fallback to fused")
+    assert "rerank_error" in state["trace"][-1]["detail"]

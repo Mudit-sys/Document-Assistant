@@ -24,7 +24,7 @@ def route_after_analyze(state: RAGState) -> str:
 def route_after_grade(state: RAGState) -> str:
     if len(state.get("documents", [])) >= config.MIN_RELEVANT_CHUNKS:
         return "generate"
-    if state.get("retrieval_attempts", 0) < config.AGENT_MAX_RETRIEVAL:
+    if state.get("retrieval_attempts", 0) <= config.AGENT_MAX_RETRIEVAL:
         return "retry"
     return "fallback"
 
