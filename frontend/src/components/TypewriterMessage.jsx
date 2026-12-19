@@ -129,7 +129,7 @@ const TypewriterMessage = ({
             <div className="citation-content">
               {msgObj.citations?.length > 0
                 ? msgObj.citations.map((c, idx) => (
-                    <div key={c.chunk_id || idx} className="source-item">
+                    <div key={`${c.chunk_id || "c"}-${idx}`} className="source-item">
                       <strong>
                         Source {idx + 1}: {c.source_file} (Page {c.page})
                       </strong>

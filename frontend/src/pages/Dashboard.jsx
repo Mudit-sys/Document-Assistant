@@ -544,7 +544,7 @@ const Dashboard = ({ isAdmin }) => {
       <DevPanel
         showDevPanel={showDevPanel}
         metrics={metrics}
-        mode={mode}
+        mode={searchMode === "web" ? "web" : mode}
         lastMeta={messages.filter((m) => m.role === "assistant").slice(-1)[0]}
       />
 

@@ -12,6 +12,7 @@ const TracePanel = ({ trace, mode }) => {
         type="button"
         className="trace-toggle"
         onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
       >
         {open ? "▾" : "▸"} {label} ({trace.length})
       </button>

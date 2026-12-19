@@ -94,11 +94,14 @@ const MessageList = ({
                 </>
               )}
 
-              {msg.role === "assistant" && msg.trace?.length > 0 && (
-                <TracePanel trace={msg.trace} mode={msg.mode} />
-              )}
+              {msg.role === "assistant" &&
+                (!msg.animate || msg.animationPlayed) &&
+                msg.trace?.length > 0 && (
+                  <TracePanel trace={msg.trace} mode={msg.mode} />
+                )}
 
               {msg.role === "assistant" &&
+                (!msg.animate || msg.animationPlayed) &&
                 (msg.usage?.unverified || msg.usage?.grounded === false) && (
                   <div className="unverified-warning">
                     ⚠️ This answer could not be fully verified against the
