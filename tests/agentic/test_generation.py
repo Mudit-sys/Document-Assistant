@@ -56,6 +56,36 @@ def test_check_grounded_false_increments_attempts(monkeypatch):
     assert state["unsupported_claims"] == ["made up fact"]
 
 
+def test_check_rejects_malformed_grounded_schema(monkeypatch):
+    _patch_llm(
+        monkeypatch,
+        ['{"grounded": {"unexpected": true}, "unsupported_claims": [{"claim": "x"}]}'],
+    )
+    state = nodes.check(
+        {
+            "question": "q",
+            "documents": _docs(),
+            "generation": "Answer",
+            "trace": [],
+        }
+    )
+    assert state["grounded"] is False
+    assert state["generation_attempts"] == 1
+    assert state["unsupported_claims"] == []
+    # Strict regeneration must not crash on non-string claims.
+    _patch_llm(monkeypatch, ["Corrected answer"])
+    state = nodes.generate(
+        {
+            "question": "q",
+            "documents": _docs(),
+            "generation_attempts": 1,
+            "unsupported_claims": state["unsupported_claims"],
+            "trace": [],
+        }
+    )
+    assert state["generation"] == "Corrected answer"
+
+
 def test_check_grounded_true_does_not_increment(monkeypatch):
     _patch_llm(monkeypatch, ['{"grounded": true, "unsupported_claims": []}'])
     state = nodes.check(

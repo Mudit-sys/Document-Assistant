@@ -33,19 +33,53 @@ from app.suggestions import split_raw_answer
 def append_trace(
     state: RAGState, step: str, decision: str, detail: dict | None = None
 ) -> RAGState:
+    _check_cancelled(state)
     trace = list(state.get("trace", []))
     trace.append({"step": step, "decision": decision, "detail": detail or {}})
     state["trace"] = trace
     return state
 
 
+class AgentCancelled(Exception):
+    """Raised when the pipeline's cancel event is set."""
+
+
+def _check_cancelled(state: RAGState) -> None:
+    event = state.get("_cancel_event")
+    if event is not None and event.is_set():
+        raise AgentCancelled()
+
+
+def _bump_llm(state: RAGState, count: int = 1) -> None:
+    state["_llm_calls"] = state.get("_llm_calls", 0) + count
+
+
 def _json_chain(prompt_text: str):
     return PromptTemplate.from_template(prompt_text) | get_llm(temperature=0) | StrOutputParser()
 
 
+def _invoke_text_chain(state: RAGState, prompt_text: str, inputs: dict) -> str:
+    _check_cancelled(state)
+    _bump_llm(state)
+    chain = (
+        PromptTemplate.from_template(prompt_text)
+        | get_llm(temperature=0)
+        | StrOutputParser()
+    )
+    return chain.invoke(inputs)
+
+
+def _json_call(state: RAGState) -> None:
+    _check_cancelled(state)
+    _bump_llm(state)
+
+
 def analyze(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     parsed = invoke_json(
-        _json_chain(ANALYZER_PROMPT), {"question": state.get("question", "")}
+        _json_chain(ANALYZER_PROMPT),
+        {"question": state.get("question", "")},
+        on_call=lambda: _json_call(state),
     )
     route = (parsed or {}).get("route")
     if route not in {"retrieve", "direct"}:
@@ -57,12 +91,14 @@ def analyze(state: RAGState) -> RAGState:
 
 
 def rewrite(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     parsed = invoke_json(
         _json_chain(REWRITER_PROMPT),
         {
             "chat_history": state.get("chat_history", ""),
             "question": state.get("question", ""),
         },
+        on_call=lambda: _json_call(state),
     )
     query = (parsed or {}).get("query") or state.get("question", "")
     state["rewritten_question"] = query
@@ -70,22 +106,30 @@ def rewrite(state: RAGState) -> RAGState:
 
 
 def retrieve(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     query = state.get("rewritten_question") or state.get("question", "")
     dense = (
         dense_search(brain.vector_store, query, k=config.RETRIEVAL_TOP_N)
         if brain.vector_store is not None
         else []
     )
+    sparse_error = None
     if brain.bm25 is None and brain.docstore:
         try:
             brain.bm25 = build_bm25(brain.docstore)
-        except Exception:
+        except Exception as exc:
             brain.bm25 = None
-    sparse = (
-        bm25_search(brain.bm25, brain.docstore, query, k=config.RETRIEVAL_TOP_N)
-        if brain.bm25 is not None
-        else []
-    )
+            sparse_error = f"{type(exc).__name__}: {exc}"
+    if brain.bm25 is not None:
+        try:
+            sparse = bm25_search(
+                brain.bm25, brain.docstore, query, k=config.RETRIEVAL_TOP_N
+            )
+        except Exception as exc:
+            sparse = []
+            sparse_error = f"{type(exc).__name__}: {exc}"
+    else:
+        sparse = []
     fused = reciprocal_rank_fusion(dense, sparse, top_n=config.RETRIEVAL_TOP_N)
     try:
         reranked = rerank(query, fused, top_k=config.RERANK_FINAL_K)
@@ -97,15 +141,14 @@ def retrieve(state: RAGState) -> RAGState:
         ]
         decision = f"fallback to fused ({type(exc).__name__})"
     state["candidates"] = [item["document"] for item in reranked]
-    return append_trace(
-        state,
-        "retrieve",
-        decision,
-        {"dense": len(dense), "sparse": len(sparse), "fused": len(fused)},
-    )
+    detail = {"dense": len(dense), "sparse": len(sparse), "fused": len(fused)}
+    if sparse_error:
+        detail["sparse_error"] = sparse_error
+    return append_trace(state, "retrieve", decision, detail)
 
 
 def grade(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     candidates = state.get("candidates", [])
     question = state.get("rewritten_question") or state.get("question", "")
     if not candidates:
@@ -120,6 +163,7 @@ def grade(state: RAGState) -> RAGState:
     parsed = invoke_json(
         _json_chain(GRADER_PROMPT),
         {"question": question, "excerpts": excerpts},
+        on_call=lambda: _json_call(state),
     )
     grades = (parsed or {}).get("grades")
     if not isinstance(grades, list):
@@ -160,6 +204,7 @@ def grade(state: RAGState) -> RAGState:
 
 
 def generate(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     documents = state.get("documents", [])
     context, rendered_citations = render_context(documents)
     question = state.get("question", "") + state.get("prompt_suffix", "")
@@ -170,18 +215,15 @@ def generate(state: RAGState) -> RAGState:
     else:
         prompt_text = GENERATOR_PROMPT
 
-    chain = (
-        PromptTemplate.from_template(prompt_text)
-        | get_llm(temperature=0)
-        | StrOutputParser()
-    )
-    raw_answer = chain.invoke(
+    raw_answer = _invoke_text_chain(
+        state,
+        prompt_text,
         {
             "chat_history": state.get("chat_history", ""),
             "context": context,
             "question": question,
             "unsupported_claims": "\n".join(state.get("unsupported_claims", [])),
-        }
+        },
     )
     answer, suggestions = split_raw_answer(raw_answer)
     citations = parse_citations(answer, rendered_citations)
@@ -199,7 +241,24 @@ def generate(state: RAGState) -> RAGState:
     )
 
 
+def _parse_grounded(parsed: dict) -> tuple[bool, list[str]]:
+    grounded = parsed.get("grounded")
+    if isinstance(grounded, str):
+        lowered = grounded.lower()
+        if lowered not in {"true", "false"}:
+            return False, []
+        grounded = lowered == "true"
+    elif not isinstance(grounded, bool):
+        return False, []
+
+    claims = parsed.get("unsupported_claims") or []
+    if not isinstance(claims, list):
+        return False, []
+    return grounded, [claim for claim in claims if isinstance(claim, str)]
+
+
 def check(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     documents = state.get("documents", [])
     context, _ = render_context(documents)
     parsed = invoke_json(
@@ -209,20 +268,19 @@ def check(state: RAGState) -> RAGState:
             "question": state.get("question", ""),
             "answer": state.get("generation", ""),
         },
+        on_call=lambda: _json_call(state),
     )
     if parsed is None:
         state["grounded"] = False
         state["generation_attempts"] = state.get("generation_attempts", 0) + 1
+        state["unsupported_claims"] = []
         return append_trace(
             state, "check", "checker unavailable; ungrounded", {}
         )
 
-    grounded = parsed.get("grounded")
-    if isinstance(grounded, str):
-        grounded = grounded.lower() == "true"
-    state["grounded"] = bool(grounded)
-    claims = parsed.get("unsupported_claims") or []
-    state["unsupported_claims"] = claims if isinstance(claims, list) else []
+    grounded, claims = _parse_grounded(parsed)
+    state["grounded"] = grounded
+    state["unsupported_claims"] = claims
 
     if not state["grounded"]:
         state["generation_attempts"] = state.get("generation_attempts", 0) + 1
@@ -241,20 +299,18 @@ def _web_search(query: str) -> str:
 
 
 def fallback(state: RAGState) -> RAGState:
+    _check_cancelled(state)
     question = state.get("question", "")
     if state.get("allow_web_fallback", True):
         try:
             web_data = _web_search(question)
-            chain = (
-                PromptTemplate.from_template(WEB_FALLBACK_PROMPT)
-                | get_llm(temperature=0)
-                | StrOutputParser()
-            )
-            raw_answer = chain.invoke(
+            raw_answer = _invoke_text_chain(
+                state,
+                WEB_FALLBACK_PROMPT,
                 {
                     "question": question + state.get("prompt_suffix", ""),
                     "web_data": web_data[:3000],
-                }
+                },
             )
             answer, suggestions = split_raw_answer(raw_answer)
             state["generation"] = answer
@@ -284,13 +340,10 @@ def fallback(state: RAGState) -> RAGState:
 
 
 def direct(state: RAGState) -> RAGState:
-    chain = (
-        PromptTemplate.from_template(DIRECT_PROMPT)
-        | get_llm(temperature=0)
-        | StrOutputParser()
-    )
-    raw_answer = chain.invoke(
-        {"question": state.get("question", "") + state.get("prompt_suffix", "")}
+    raw_answer = _invoke_text_chain(
+        state,
+        DIRECT_PROMPT,
+        {"question": state.get("question", "") + state.get("prompt_suffix", "")},
     )
     answer, suggestions = split_raw_answer(raw_answer)
     state["generation"] = answer

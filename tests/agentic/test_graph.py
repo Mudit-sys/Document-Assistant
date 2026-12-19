@@ -2,6 +2,8 @@
 
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from app import state as app_state
 from app.pipelines.agentic import graph as graph_module
@@ -164,6 +166,7 @@ def test_pipeline_run_uses_graph_and_returns_uniform_result(monkeypatch):
                 "generation": "ok",
                 "suggestions": ["q"],
                 "citations": [],
+                "_llm_calls": 1,
                 "trace": [{"step": "direct", "decision": "smalltalk", "detail": {}}],
             }
 
@@ -173,3 +176,88 @@ def test_pipeline_run_uses_graph_and_returns_uniform_result(monkeypatch):
     assert result["answer"] == "ok"
     assert result["suggestions"] == ["q"]
     assert result["usage"]["llm_calls"] == 1
+
+
+def test_pipeline_returns_error_result_when_graph_build_fails(monkeypatch):
+    def fail():
+        raise RuntimeError("graph build failed")
+
+    monkeypatch.setattr(pipeline_module, "get_graph", fail)
+    result = pipeline_module.run({"query": "q"})
+
+    assert "don't know" in result["answer"].lower()
+    assert result["trace"][-1]["step"] == "error"
+    assert "graph build failed" in result["trace"][-1]["detail"]["error"]
+
+
+def test_pipeline_timeout_stops_subsequent_nodes(monkeypatch):
+    import threading
+    import time
+
+    cancelled = threading.Event()
+
+    class SlowGraph:
+        def invoke(self, state):
+            state["trace"].append({"step": "one", "decision": "", "detail": {}})
+            time.sleep(0.2)
+            event = state.get("_cancel_event")
+            if event is not None and event.is_set():
+                cancelled.set()
+                raise RuntimeError("cancelled")
+            state["trace"].append({"step": "two", "decision": "", "detail": {}})
+            return state
+
+    monkeypatch.setattr(pipeline_module, "get_graph", lambda: SlowGraph())
+    monkeypatch.setattr(
+        pipeline_module.config, "AGENT_TOTAL_TIMEOUT_S", 0.05
+    )
+    result = pipeline_module.run({"query": "q"})
+
+    assert result["trace"][-1]["step"] == "timeout"
+    assert cancelled.wait(1)
+    assert [step["step"] for step in result["trace"]] == ["one", "timeout"]
+
+
+def test_graph_ungrounded_regenerates_until_cap(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    monkeypatch.setattr(nodes, "rerank", _fixed_rerank)
+
+    responses = [
+        '{"route": "retrieve", "reason": "fact"}',
+        '{"query": "q"}',
+        '{"grades": [{"index": 0, "relevant": "yes"}]}',
+        "Answer1|||Q1?",
+        '{"grounded": false, "unsupported_claims": ["bad claim"]}',
+        "Answer2|||Q1?",
+        '{"grounded": false, "unsupported_claims": ["still bad"]}',
+    ]
+    prompts = []
+
+    def fake_llm(prompt_value):
+        prompts.append(str(prompt_value))
+        return AIMessage(content=responses[len(prompts) - 1])
+
+    monkeypatch.setattr(
+        nodes, "get_llm", lambda temperature=0: RunnableLambda(fake_llm)
+    )
+    graph = graph_module.build_graph()
+
+    final = graph.invoke(
+        {
+            "question": "What is RAG?",
+            "chat_history": "",
+            "trace": [],
+            "retrieval_attempts": 0,
+            "generation_attempts": 0,
+        }
+    )
+    app_state.brain.reset()
+
+    assert final["generation"] == "Answer2"
+    assert final["generation_attempts"] == 2
+    assert len([s for s in final["trace"] if s["step"] == "generate"]) == 2
+    assert len([s for s in final["trace"] if s["step"] == "check"]) == 2
+    assert "Unsupported claims to avoid" in prompts[5]
+    assert "bad claim" in prompts[5]

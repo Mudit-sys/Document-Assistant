@@ -39,7 +39,11 @@ def get_llm(model_name=None, temperature=0.4):
     if _llm is None:
         model_name = model_name or config.GROQ_MODEL
         print(f"Initializing shared LLM: {model_name}...")
-        _llm = ChatGroq(temperature=temperature, model_name=model_name)
+        _llm = ChatGroq(
+            temperature=temperature,
+            model_name=model_name,
+            request_timeout=config.AGENT_TOTAL_TIMEOUT_S,
+        )
     return _llm
 
 

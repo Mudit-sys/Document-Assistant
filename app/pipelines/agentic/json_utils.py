@@ -28,9 +28,13 @@ def parse_json(text: str) -> dict | None:
         return None
 
 
-def invoke_json(chain, inputs: dict, retries: int = 1) -> dict | None:
+def invoke_json(
+    chain, inputs: dict, retries: int = 1, on_call=None
+) -> dict | None:
     """Invoke a chain and parse a JSON object, retrying malformed output."""
     for _ in range(retries + 1):
+        if on_call is not None:
+            on_call()
         parsed = parse_json(chain.invoke(inputs))
         if parsed is not None:
             return parsed

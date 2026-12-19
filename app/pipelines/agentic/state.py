@@ -24,3 +24,5 @@ class RAGState(TypedDict, total=False):
     allow_web_fallback: bool
     grounded: bool
     trace: list[dict]
+    _llm_calls: int
+    _cancel_event: object
