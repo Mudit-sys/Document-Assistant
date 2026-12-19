@@ -122,7 +122,7 @@ docker build -t agentic-rag .
 docker run -p 8080:8080 --env-file .env agentic-rag
 ```
 
-The image pre-downloads the embedding model and reranker at build time, then serves `app.main:app` on port 8080. For Hugging Face Spaces, create a **Docker** Space and push this repository; set the secrets/environment variables below in the Space settings.
+The image pre-downloads the embedding model and reranker at build time, then serves `app.main:app` on port 8080. For Hugging Face Spaces, create a **Docker** Space and push this repository; set the secrets/environment variables below in the Space settings. The Space must expose port 8080 (set `app_port: 8080` in the Space README metadata if the default 7860 is used).
 
 | Variable | Default | Purpose |
 |---|---|---|
