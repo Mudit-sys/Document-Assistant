@@ -14,7 +14,7 @@ load_dotenv()
 
 def parse_bool_env(value: str | None, default: bool = False) -> bool:
     """Parse environment variable as boolean.
-    
+
     Accepts '1', 'true', 'yes', 'on' (case-insensitive) as True.
     Any other value returns False unless default is specified.
     """
@@ -29,6 +29,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Storage
 DB_PATH = os.path.join(BASE_DIR, "faiss_index")
 DATASET_DIR = os.path.join(BASE_DIR, "dataset")
+CORPUS_DIR = os.path.join(BASE_DIR, "research-papers")
 
 # HTTP
 ALLOWED_FRONTEND_ORIGINS = [

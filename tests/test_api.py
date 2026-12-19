@@ -30,8 +30,14 @@ def mock_brain():
             "context": [MagicMock(page_content="Mocked context", metadata={"chunk_id": "sha1:mock", "source_file": "mock.pdf", "page": 1})]
         }
         app_state.brain.rag_chain = mock_rc
+        chain_patcher = patch(
+            "app.pipelines.naive.create_rag_chain", return_value=mock_rc
+        )
+        chain_patcher.start()
 
         yield
+
+        chain_patcher.stop()
 
         # Reset state after test
         app_state.brain.reset()
@@ -52,7 +58,8 @@ def test_query_valid_input():
         "query": "What is the capital of France?",
         "chat_history": "",
         "language": "English",
-        "search_mode": "pdf"
+        "search_mode": "pdf",
+        "chat_id": "test-chat"
     }
     response = client.post("/api/chat", json=payload)
     assert response.status_code == 200
@@ -95,6 +102,7 @@ def test_upload_rejects_path_traversal_filename():
     response = client.post(
         "/api/upload",
         files={"file": ("../../evil.pdf", b"%PDF-1.4 fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid file name."
@@ -107,11 +115,11 @@ def test_uninitialized_brain_reports_missing_groq_key(monkeypatch):
 
     chat_response = client.post(
         "/api/chat",
-        json={"query": "Summarize this page", "search_mode": "pdf"},
+        json={"query": "Summarize this page", "search_mode": "pdf", "chat_id": "test-chat"},
     )
     scrape_response = client.post(
         "/api/scrape",
-        data={"link": "https://example.com"},
+        data={"link": "https://example.com", "chat_id": "test-chat"},
     )
 
     assert chat_response.status_code == 503
@@ -121,18 +129,18 @@ def test_uninitialized_brain_reports_missing_groq_key(monkeypatch):
 
 
 def test_unknown_mode_is_rejected_by_validation():
-    response = client.post("/api/chat", json={"query": "hello", "mode": "typo"})
+    response = client.post("/api/chat", json={"query": "hello", "mode": "typo", "chat_id": "test-chat"})
     assert response.status_code == 422
 
 
 def test_overlong_query_is_rejected_by_validation():
-    response = client.post("/api/chat", json={"query": "x" * 4001})
+    response = client.post("/api/chat", json={"query": "x" * 4001, "chat_id": "test-chat"})
     assert response.status_code == 422
 
 
 def test_overlong_chat_history_is_rejected_by_validation():
     response = client.post(
-        "/api/chat", json={"query": "hello", "chat_history": "x" * 50001}
+        "/api/chat", json={"query": "hello", "chat_history": "x" * 50001, "chat_id": "test-chat"}
     )
     assert response.status_code == 422
 
@@ -154,7 +162,7 @@ def test_agentic_web_fallback_telemetry(monkeypatch):
     ask_api.PIPELINES["agentic"] = lambda request: fake_result
     try:
         response = client.post(
-            "/api/chat", json={"query": "hello", "mode": "agentic"}
+            "/api/chat", json={"query": "hello", "mode": "agentic", "chat_id": "test-chat"}
         )
     finally:
         ask_api.PIPELINES["agentic"] = ask_api.agentic_pipeline.run
@@ -171,7 +179,7 @@ def test_telemetry_failure_does_not_break_chat(monkeypatch):
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("log down")),
     )
     response = client.post(
-        "/api/chat", json={"query": "What is RAG?", "mode": "naive"}
+        "/api/chat", json={"query": "What is RAG?", "mode": "naive", "chat_id": "test-chat"}
     )
     assert response.status_code == 200
 
@@ -188,7 +196,7 @@ def test_agentic_mode_dispatches_to_agentic_pipeline():
     ask_api.PIPELINES["agentic"] = lambda request: fake_result
     try:
         response = client.post(
-            "/api/chat", json={"query": "hello", "mode": "agentic"}
+            "/api/chat", json={"query": "hello", "mode": "agentic", "chat_id": "test-chat"}
         )
     finally:
         ask_api.PIPELINES["agentic"] = ask_api.agentic_pipeline.run
@@ -221,6 +229,7 @@ def test_agentic_idk_does_not_trigger_legacy_web_fallback(monkeypatch):
                 "query": "question",
                 "mode": "agentic",
                 "allow_web_fallback": True,
+                "chat_id": "test-chat"
             },
         )
     finally:
@@ -242,7 +251,7 @@ def test_advanced_mode_dispatches_to_advanced_pipeline():
     ask_api.PIPELINES["advanced"] = lambda request: fake_result
     try:
         response = client.post(
-            "/api/chat", json={"query": "hello", "mode": "advanced"}
+            "/api/chat", json={"query": "hello", "mode": "advanced", "chat_id": "test-chat"}
         )
     finally:
         ask_api.PIPELINES["advanced"] = ask_api.advanced.run
@@ -276,7 +285,7 @@ def test_web_fallback_clears_document_citations(monkeypatch):
         ),
     )
 
-    data = client.post("/api/chat", json={"query": "question"}).json()
+    data = client.post("/api/chat", json={"query": "question", "chat_id": "test-chat"}).json()
 
     assert data["sources"] == web_sources
     assert data["citations"] == []
@@ -300,7 +309,7 @@ def test_failed_web_fallback_returns_no_citations(monkeypatch):
         lambda request, answer, suggestions: (answer, [], suggestions, False),
     )
 
-    data = client.post("/api/chat", json={"query": "question"}).json()
+    data = client.post("/api/chat", json={"query": "question", "chat_id": "test-chat"}).json()
 
     assert data["sources"] == []
     assert data["citations"] == []

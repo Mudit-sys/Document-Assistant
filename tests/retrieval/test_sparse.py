@@ -8,17 +8,17 @@ def _records():
         {
             "chunk_id": "a",
             "page_content": "retrieval augmented generation",
-            "metadata": {"chunk_id": "a", "source_file": "a.pdf", "page": 1},
+            "metadata": {"chunk_id": "a", "source_file": "a.pdf", "page": 1, "chat_id": None},
         },
         {
             "chunk_id": "b",
             "page_content": "cooking pasta with tomato sauce",
-            "metadata": {"chunk_id": "b", "source_file": "b.pdf", "page": 2},
+            "metadata": {"chunk_id": "b", "source_file": "b.pdf", "page": 2, "chat_id": None},
         },
         {
             "chunk_id": "c",
             "page_content": "quantum physics and entanglement",
-            "metadata": {"chunk_id": "c", "source_file": "c.pdf", "page": 3},
+            "metadata": {"chunk_id": "c", "source_file": "c.pdf", "page": 3, "chat_id": None},
         },
     ]
 

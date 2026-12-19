@@ -16,6 +16,7 @@ from langchain_core.runnables import RunnableParallel, RunnablePassthrough
 from app import config
 from app.llm import get_embeddings, get_llm
 from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
+from app.retrieval.scope import normalize_optional_chat_id
 from app.suggestions import split_raw_answer
 
 PROMPT_TEMPLATE = (
@@ -49,12 +50,32 @@ def format_docs(docs):
     return "\n\n".join(doc.page_content for doc in docs)
 
 
-def create_rag_chain(vector_store):
-    """Build the naive chain: retriever -> prompt -> LLM, keeping source docs."""
+def create_rag_chain(vector_store, chat_id: str | None = None):
+    """Build the naive chain: retriever -> prompt -> LLM, keeping source docs.
+
+    The retriever is always scope-filtered. Omitting chat_id (None) yields a
+    global-only chain, so the shared brain.rag_chain is safe for direct calls.
+    """
     if not os.getenv("GROQ_API_KEY"):
         return None
 
-    retriever = vector_store.as_retriever(search_kwargs={"k": 3})
+    from app.retrieval.scope import is_chunk_visible
+
+    def chat_filter(metadata):
+        return is_chunk_visible(metadata or {}, chat_id)
+
+    ntotal = getattr(getattr(vector_store, "index", None), "ntotal", None)
+    fetch_k = ntotal if isinstance(ntotal, int) and ntotal > 0 else 6
+    fetch_k = max(3, fetch_k)
+
+    retriever = vector_store.as_retriever(
+        search_kwargs={
+            "k": 3,
+            "fetch_k": fetch_k,
+            "filter": chat_filter,
+        }
+    )
+
     llm = get_llm(temperature=0)
     prompt = PromptTemplate.from_template(PROMPT_TEMPLATE)
 
@@ -79,11 +100,29 @@ def run(request: PipelineRequest) -> PipelineResult:
     from app.state import brain
 
     started = time.perf_counter()
-    if brain.rag_chain is None:
-        raise RuntimeError("Naive RAG chain is not initialized")
+
+    # Requests without a chat_id key keep using the shared chain, which is
+    # global-only by default. Requests that include chat_id use a per-request
+    # scoped chain.
+    if "chat_id" not in request:
+        if brain.rag_chain is None:
+            raise RuntimeError("Naive RAG chain is not initialized")
+        chain_to_use = brain.rag_chain
+    else:
+        if brain.vector_store is None:
+            raise RuntimeError("Vector store is not available")
+        chat_id = request.get("chat_id")
+        # Normalize optional chat_id: None stays global-only, invalid raises ValueError
+        if chat_id is None:
+            chain_to_use = create_rag_chain(brain.vector_store, None)
+        else:
+            chat_id = normalize_optional_chat_id(chat_id)
+            chain_to_use = create_rag_chain(brain.vector_store, chat_id)
+        if chain_to_use is None:
+            raise RuntimeError("Failed to create scoped RAG chain")
 
     llm_query = request.get("query", "") + request.get("prompt_suffix", "")
-    response = brain.rag_chain.invoke(
+    response = chain_to_use.invoke(
         {
             "input": llm_query,
             "chat_history": request.get("chat_history", ""),

@@ -18,7 +18,7 @@ class FakeStore:
             (
                 Document(
                     page_content="dense text",
-                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1},
+                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1, "chat_id": None},
                 ),
                 0.1,
             )
@@ -30,17 +30,17 @@ def _docstore():
         {
             "chunk_id": "sha1:sparse",
             "page_content": "sparse retrieval text",
-            "metadata": {"chunk_id": "sha1:sparse", "source_file": "s.pdf", "page": 2},
+            "metadata": {"chunk_id": "sha1:sparse", "source_file": "s.pdf", "page": 2, "chat_id": None},
         },
         {
             "chunk_id": "sha1:other",
             "page_content": "unrelated cooking text",
-            "metadata": {"chunk_id": "sha1:other", "source_file": "o.pdf", "page": 3},
+            "metadata": {"chunk_id": "sha1:other", "source_file": "o.pdf", "page": 3, "chat_id": None},
         },
         {
             "chunk_id": "sha1:third",
             "page_content": "another retrieval note",
-            "metadata": {"chunk_id": "sha1:third", "source_file": "t.pdf", "page": 4},
+            "metadata": {"chunk_id": "sha1:third", "source_file": "t.pdf", "page": 4, "chat_id": None},
         },
     ]
 
@@ -51,7 +51,7 @@ def test_advanced_run_returns_uniform_result(monkeypatch):
     app_state.brain.docstore = _docstore()
     reranked_doc = Document(
         page_content="dense text",
-        metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1},
+        metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1, "chat_id": None},
     )
     monkeypatch.setattr(
         retrieval_pipeline,
@@ -80,6 +80,7 @@ def test_advanced_run_returns_uniform_result(monkeypatch):
                 "prompt_suffix": "",
                 "chat_history": "",
                 "language": "English",
+                "chat_id": "test-chat",
             }
         )
     finally:
@@ -115,6 +116,7 @@ def test_advanced_falls_back_when_reranker_fails(monkeypatch):
                 "prompt_suffix": "",
                 "chat_history": "",
                 "language": "English",
+                "chat_id": "test-chat",
             }
         )
     finally:
@@ -141,6 +143,7 @@ def test_advanced_handles_empty_store_and_docstore(monkeypatch):
                 "prompt_suffix": "",
                 "chat_history": "",
                 "language": "English",
+                "chat_id": "test-chat",
             }
         )
     finally:

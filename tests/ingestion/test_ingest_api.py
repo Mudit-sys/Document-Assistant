@@ -8,7 +8,12 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from app import state as app_state
-from app.api.ingest import upload_document, validate_upload_size
+from app.api.ingest import (
+    process_youtube,
+    scrape_website,
+    upload_document,
+    validate_upload_size,
+)
 from app.config import MAX_UPLOAD_BYTES
 from app.ingestion.metadata import ensure_chunks_metadata
 from app.main import app
@@ -47,7 +52,9 @@ def _patch_store(monkeypatch, created):
     monkeypatch.setattr(
         "app.api.ingest.load_docstore", lambda path: [{"chunk_id": "sha1:test"}]
     )
-    monkeypatch.setattr("app.api.ingest.create_rag_chain", lambda store: MagicMock())
+    monkeypatch.setattr(
+        "app.api.ingest.create_rag_chain", lambda store, *args, **kwargs: MagicMock()
+    )
 
 
 def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
@@ -61,7 +68,9 @@ def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
     app_state.brain.bm25 = MagicMock()
 
     response = client.post(
-        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
 
     assert response.status_code == 200
@@ -70,6 +79,69 @@ def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
     assert chunk.metadata["source_file"] == "a.pdf"
     assert app_state.brain.docstore == [{"chunk_id": "sha1:test"}]
     assert app_state.brain.bm25 is None
+
+
+def test_upload_normalizes_chat_id_whitespace(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+    monkeypatch.setenv("RENDER", "1")
+    monkeypatch.setattr(
+        "langchain_community.document_loaders.PyMuPDFLoader", FakeLoader
+    )
+    created = {}
+    _patch_store(monkeypatch, created)
+
+    response = client.post(
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "  test-chat  "},
+    )
+
+    assert response.status_code == 200
+    assert created["chunks"][0].metadata["chat_id"] == "test-chat"
+
+
+def test_direct_ingest_calls_with_none_chat_id_rejected_before_mutation(
+    tmp_path, monkeypatch
+):
+    """Direct ingestion calls cannot bypass chat_id validation."""
+    import asyncio
+    import io
+
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr("app.api.ingest.DB_PATH", str(tmp_path / "db"))
+    ensure = MagicMock(side_effect=AssertionError("ensure_loaded must not run"))
+    monkeypatch.setattr("app.api.ingest.brain.ensure_loaded", ensure)
+    create_store = MagicMock(side_effect=AssertionError("must not create store"))
+    add_to_store = MagicMock(side_effect=AssertionError("must not add store"))
+    monkeypatch.setattr("app.api.ingest.create_store", create_store)
+    monkeypatch.setattr("app.api.ingest.add_to_store", add_to_store)
+
+    class FakeUpload:
+        filename = "a.pdf"
+        size = None
+        file = io.BytesIO(b"%PDF-1.4 fake")
+
+    with pytest.raises(HTTPException) as upload_exc:
+        asyncio.run(upload_document(FakeUpload(), chat_id=None))
+    assert upload_exc.value.status_code == 422
+
+    with pytest.raises(HTTPException) as youtube_exc:
+        asyncio.run(
+            process_youtube(link="https://youtu.be/abc123", chat_id=None)
+        )
+    assert youtube_exc.value.status_code == 422
+
+    with pytest.raises(HTTPException) as scrape_exc:
+        asyncio.run(
+            scrape_website(link="https://example.com", chat_id=None)
+        )
+    assert scrape_exc.value.status_code == 422
+
+    ensure.assert_not_called()
+    create_store.assert_not_called()
+    add_to_store.assert_not_called()
+    assert not (tmp_path / "data").exists()
+    assert not (tmp_path / "db").exists()
 
 
 def test_upload_appends_to_existing_store(tmp_path, monkeypatch):
@@ -88,7 +160,9 @@ def test_upload_appends_to_existing_store(tmp_path, monkeypatch):
     )
 
     response = client.post(
-        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
 
     assert response.status_code == 200
@@ -105,7 +179,9 @@ def test_scrape_creates_store_with_metadata(monkeypatch):
     created = {}
     _patch_store(monkeypatch, created)
 
-    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "https://example.com", "chat_id": "test-chat"}
+    )
 
     assert response.status_code == 200
     assert created["chunks"][0].metadata["chunk_id"].startswith("sha1:")
@@ -123,7 +199,7 @@ def test_youtube_creates_store_with_metadata(monkeypatch):
     _patch_store(monkeypatch, created)
 
     response = client.post(
-        "/api/youtube", data={"link": "https://youtu.be/abc123"}
+        "/api/youtube", data={"link": "https://youtu.be/abc123", "chat_id": "test-chat"}
     )
 
     assert response.status_code == 200
@@ -156,7 +232,9 @@ def test_load_error_blocks_new_store_creation(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.ingest.create_store", create_mock)
 
     response = client.post(
-        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
 
     assert response.status_code == 503
@@ -173,7 +251,9 @@ def test_scrape_does_not_overwrite_unreadable_index(monkeypatch):
         text = "<html><body>Hello scrape</body></html>"
 
     monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
-    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "https://example.com", "chat_id": "test-chat"}
+    )
 
     assert response.status_code == 503
     create_mock.assert_not_called()
@@ -211,10 +291,14 @@ def test_upload_keeps_faiss_and_docstore_aligned(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.ingest.brain.index_exists", lambda: False)
     monkeypatch.setattr("app.api.ingest.create_store", create_store)
     monkeypatch.setattr("app.api.ingest.load_docstore", load_docstore)
-    monkeypatch.setattr("app.api.ingest.create_rag_chain", lambda store: MagicMock())
+    monkeypatch.setattr(
+        "app.api.ingest.create_rag_chain", lambda store, *args, **kwargs: MagicMock()
+    )
 
     response = client.post(
-        "/api/upload", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")}
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
 
     assert response.status_code == 200
@@ -241,7 +325,9 @@ def test_upload_endpoint_rejects_declared_oversize_file(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
 
     response = client.post(
-        "/api/upload", files={"file": ("big.pdf", b"x" * 100, "application/pdf")}
+        "/api/upload",
+        files={"file": ("big.pdf", b"x" * 100, "application/pdf")},
+        data={"chat_id": "test-chat"},
     )
 
     assert response.status_code == 413
@@ -261,7 +347,7 @@ def test_upload_without_declared_size_is_rejected_and_cleaned(tmp_path, monkeypa
         file = io.BytesIO(b"x" * 100)
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(upload_document(FakeUpload()))
+        asyncio.run(upload_document(FakeUpload(), chat_id="test-chat"))
 
     assert exc.value.status_code == 413
     assert list(tmp_path.iterdir()) == []
@@ -284,7 +370,7 @@ def test_upload_copy_failure_cleans_partial_file(tmp_path, monkeypatch):
         file = FailingFile()
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(upload_document(FakeUpload()))
+        asyncio.run(upload_document(FakeUpload(), chat_id="test-chat"))
 
     assert exc.value.status_code == 500
     assert list(tmp_path.iterdir()) == []
@@ -293,29 +379,39 @@ def test_upload_copy_failure_cleans_partial_file(tmp_path, monkeypatch):
 def test_scrape_rejects_non_http_urls(monkeypatch):
     """Test that scrape endpoint rejects invalid URLs before any network call."""
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    
+
     # Test file:// URL
-    response = client.post("/api/scrape", data={"link": "file:///etc/passwd"})
+    response = client.post(
+        "/api/scrape", data={"link": "file:///etc/passwd", "chat_id": "test-chat"}
+    )
     assert response.status_code == 422
     assert "Invalid URL scheme" in response.json()["detail"]
-    
+
     # Test ftp:// URL
-    response = client.post("/api/scrape", data={"link": "ftp://example.com/file.txt"})
+    response = client.post(
+        "/api/scrape", data={"link": "ftp://example.com/file.txt", "chat_id": "test-chat"}
+    )
     assert response.status_code == 422
     assert "Invalid URL scheme" in response.json()["detail"]
-    
+
     # Test javascript: URL
-    response = client.post("/api/scrape", data={"link": "javascript:alert('x')"})
+    response = client.post(
+        "/api/scrape", data={"link": "javascript:alert('x')", "chat_id": "test-chat"}
+    )
     assert response.status_code == 422
     assert "Invalid URL scheme" in response.json()["detail"]
-    
+
     # Test URL without scheme
-    response = client.post("/api/scrape", data={"link": "example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "example.com", "chat_id": "test-chat"}
+    )
     assert response.status_code == 422
     assert "Invalid URL scheme" in response.json()["detail"]
-    
+
     # Test URL without hostname
-    response = client.post("/api/scrape", data={"link": "http://"})
+    response = client.post(
+        "/api/scrape", data={"link": "http://", "chat_id": "test-chat"}
+    )
     assert response.status_code == 422
     assert "missing hostname" in response.json()["detail"]
 
@@ -323,20 +419,24 @@ def test_scrape_rejects_non_http_urls(monkeypatch):
 def test_scrape_accepts_valid_http_urls(monkeypatch):
     """Test that valid http/https URLs are accepted."""
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    
+
     class FakeResponse:
         text = "<html><body>Hello scrape</body></html>"
-    
+
     monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
     created = {"chunks": []}
     _patch_store(monkeypatch, created)
-    
+
     # Test http:// URL
-    response = client.post("/api/scrape", data={"link": "http://example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "http://example.com", "chat_id": "test-chat"}
+    )
     assert response.status_code == 200
-    
+
     # Test https:// URL
-    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "https://example.com", "chat_id": "test-chat"}
+    )
     assert response.status_code == 200
 
 
@@ -345,8 +445,40 @@ def test_scrape_demo_mode_triggers_before_url_validation(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     # Patch DEMO_MODE to true
     monkeypatch.setattr("app.demo.config.DEMO_MODE", True)
-    
+
     # Should get 403 even with valid URL
-    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    response = client.post(
+        "/api/scrape", data={"link": "https://example.com", "chat_id": "test-chat"}
+    )
     assert response.status_code == 403
     assert "disabled in demo mode" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://:80",
+        "http://user@:80",
+        "http://example.com:99999",
+        "http://example.com:notaport",
+        "http://example.com:-1",
+        "http://exa mple.com",
+        "http://[::1",
+    ],
+)
+def test_scrape_rejects_malformed_urls(monkeypatch, url):
+    """Malformed hostnames, ports, and URLs return 422 before any network call."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "requests.get",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("network must not be called")
+        ),
+    )
+
+    response = client.post(
+        "/api/scrape", data={"link": url, "chat_id": "test-chat"}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]

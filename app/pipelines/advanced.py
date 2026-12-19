@@ -9,6 +9,7 @@ from app.citations import parse_citations, render_context
 from app.llm import get_llm
 from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
 from app.retrieval.pipeline import retrieve_candidates
+from app.retrieval.scope import normalize_optional_chat_id
 from app.suggestions import split_raw_answer
 
 PROMPT_TEMPLATE = """You are a highly intelligent Document Assistant.
@@ -39,7 +40,11 @@ def run(request: PipelineRequest) -> PipelineResult:
     query = request.get("query", "")
     trace: list[dict] = []
 
-    reranked = retrieve_candidates(query, trace=trace)
+    # Get chat_id from request and normalize it
+    chat_id_raw = request.get("chat_id")
+    chat_id = normalize_optional_chat_id(chat_id_raw)
+
+    reranked = retrieve_candidates(query, trace=trace, chat_id=chat_id)
     context, rendered_citations = render_context(
         [item["document"] for item in reranked]
     )

@@ -5,15 +5,24 @@ import shutil
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, DEMO_MODE
+from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB
 from app.demo import demo_mode
 from app.ingestion.index import add_to_store, create_store, load_docstore
 from app.pipelines.naive import create_rag_chain
 from app.rate_limit import enforce_rate_limit
+from app.retrieval.scope import normalize_chat_id
 from app.state import brain
 from ingest import chunk_documents
 
 router = APIRouter()
+
+
+def _normalize_chat_id_or_422(chat_id: str | None) -> str:
+    """Validate and canonicalize a chat ID, mapping invalid values to 422."""
+    try:
+        return normalize_chat_id(chat_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 def validate_upload_size(size_bytes: int | None) -> None:
@@ -26,19 +35,38 @@ def validate_upload_size(size_bytes: int | None) -> None:
 
 
 def validate_url(url: str) -> None:
-    """Validate that URL is absolute http/https with non-empty netloc."""
+    """Validate that URL is absolute http/https with a valid hostname."""
     from urllib.parse import urlsplit
-    
-    parsed = urlsplit(url)
-    if not parsed.scheme or parsed.scheme.lower() not in ('http', 'https'):
+
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid URL: malformed URL.",
+        )
+    if not parsed.scheme or parsed.scheme.lower() not in ("http", "https"):
         raise HTTPException(
             status_code=422,
             detail=f"Invalid URL scheme '{parsed.scheme or 'none'}'. Only http:// and https:// URLs are allowed.",
         )
-    if not parsed.netloc:
+    try:
+        hostname = parsed.hostname
+        parsed.port  # Accessing .port validates malformed/out-of-range ports.
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid URL: malformed hostname or port.",
+        )
+    if not hostname:
         raise HTTPException(
             status_code=422,
             detail="Invalid URL: missing hostname.",
+        )
+    if any(char.isspace() for char in hostname):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid URL: hostname contains whitespace.",
         )
 
 
@@ -59,10 +87,15 @@ def _refresh_docstore():
 
 
 @router.post("/api/upload", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    file: UploadFile = File(...),
+    chat_id: str | None = Form(..., min_length=1, max_length=100)
+):
     """
     Dynamically ingests a user-uploaded PDF into the AI's mathematical brain.
     """
+    chat_id = _normalize_chat_id_or_422(chat_id)
+
     brain.ensure_loaded()
 
     os.makedirs(DATASET_DIR, exist_ok=True)
@@ -84,6 +117,8 @@ async def upload_document(file: UploadFile = File(...)):
         new_docs = loader.load()
         for doc in new_docs:
             doc.metadata['source_file'] = filename
+            # Set chat_id metadata for chat scoping
+            doc.metadata['chat_id'] = chat_id
 
         new_chunks = chunk_documents(new_docs, chunk_size=500, chunk_overlap=50)
         del new_docs  # Instantly free the raw document objects from RAM
@@ -95,8 +130,8 @@ async def upload_document(file: UploadFile = File(...)):
             add_to_store(brain.vector_store, new_chunks, DB_PATH)
         _refresh_docstore()
 
-        # Refresh the RAG chain with the updated vector store
-        brain.rag_chain = create_rag_chain(brain.vector_store)
+        # Refresh the RAG chain with the updated vector store (global, no chat scope)
+        brain.rag_chain = create_rag_chain(brain.vector_store, chat_id=None)
 
         # 🚀 Generate Automated Executive Summary:
         # SKIP THIS ON RENDER TO PREVENT OOM CRASHES
@@ -143,7 +178,12 @@ async def upload_document(file: UploadFile = File(...)):
 
 
 @router.post("/api/youtube", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
-async def process_youtube(link: str = Form(...)):
+async def process_youtube(
+    link: str = Form(...),
+    chat_id: str | None = Form(..., min_length=1, max_length=100)
+):
+    chat_id = _normalize_chat_id_or_422(chat_id)
+
     brain.ensure_loaded()
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
@@ -160,7 +200,14 @@ async def process_youtube(link: str = Form(...)):
         transcript = YouTubeTranscriptApi.get_transcript(video_id)
         full_text = " ".join([t['text'] for t in transcript])
 
-        docs = [Document(page_content=full_text, metadata={"source_file": f"YT Video (ID: {video_id})", "page": "Transcript"})]
+        docs = [Document(
+            page_content=full_text,
+            metadata={
+                "source_file": f"YT Video (ID: {video_id})",
+                "page": "Transcript",
+                "chat_id": chat_id
+            }
+        )]
 
         splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
         splits = splitter.split_documents(docs)
@@ -171,7 +218,7 @@ async def process_youtube(link: str = Form(...)):
         else:
             brain.vector_store = _create_store_or_raise(splits)
         _refresh_docstore()
-        brain.rag_chain = create_rag_chain(brain.vector_store)
+        brain.rag_chain = create_rag_chain(brain.vector_store, chat_id=None)
 
         return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
     except HTTPException:
@@ -209,7 +256,12 @@ async def wipe_memory():
 
 
 @router.post("/api/scrape", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
-async def scrape_website(link: str = Form(...)):
+async def scrape_website(
+    link: str = Form(...),
+    chat_id: str | None = Form(..., min_length=1, max_length=100)
+):
+    chat_id = _normalize_chat_id_or_422(chat_id)
+
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(
             status_code=503,
@@ -231,7 +283,14 @@ async def scrape_website(link: str = Form(...)):
             script.extract()
         text = soup.get_text(separator=" ", strip=True)
 
-        docs = [Document(page_content=text, metadata={"source_file": "Web Article", "page": link})]
+        docs = [Document(
+            page_content=text,
+            metadata={
+                "source_file": "Web Article",
+                "page": link,
+                "chat_id": chat_id
+            }
+        )]
 
         splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
         splits = splitter.split_documents(docs)
@@ -241,7 +300,7 @@ async def scrape_website(link: str = Form(...)):
         else:
             brain.vector_store = _create_store_or_raise(splits)
         _refresh_docstore()
-        brain.rag_chain = create_rag_chain(brain.vector_store)
+        brain.rag_chain = create_rag_chain(brain.vector_store, chat_id=None)
 
         return {"success": True, "message": "Website scraped successfully"}
     except HTTPException:

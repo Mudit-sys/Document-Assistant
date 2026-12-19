@@ -27,6 +27,7 @@ def retrieve_candidates(
     dense_k: int = config.RETRIEVAL_TOP_N,
     sparse_k: int = config.RETRIEVAL_TOP_N,
     rerank_k: int = config.RERANK_FINAL_K,
+    chat_id: str | None = None,
 ) -> list[ScoredDocument]:
     """Run dense + BM25 + RRF + rerank and return scored documents.
 
@@ -36,7 +37,7 @@ def retrieve_candidates(
     """
     dense_started = time.perf_counter()
     dense = (
-        dense_search(brain.vector_store, query, k=dense_k)
+        dense_search(brain.vector_store, query, k=dense_k, chat_id=chat_id)
         if brain.vector_store is not None
         else []
     )
@@ -51,7 +52,7 @@ def retrieve_candidates(
             sparse_error = f"{type(exc).__name__}: {exc}"
     if brain.bm25 is not None:
         try:
-            sparse = bm25_search(brain.bm25, brain.docstore, query, k=sparse_k)
+            sparse = bm25_search(brain.bm25, brain.docstore, query, k=sparse_k, chat_id=chat_id)
         except Exception as exc:
             sparse = []
             sparse_error = f"{type(exc).__name__}: {exc}"

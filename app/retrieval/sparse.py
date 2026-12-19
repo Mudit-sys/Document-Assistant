@@ -29,8 +29,11 @@ def bm25_search(
     records: list[dict],
     query: str,
     k: int = config.RETRIEVAL_TOP_N,
+    chat_id: str | None = None,
 ) -> list[ScoredDocument]:
-    """Return the k highest-scoring BM25 documents."""
+    """Return the k highest-scoring BM25 documents, filtered by chat scope."""
+    from app.retrieval.scope import is_chunk_visible
+
     if index is None or not records or k <= 0:
         return []
 
@@ -39,7 +42,20 @@ def bm25_search(
         return []
 
     scores = index.get_scores(query_tokens)
-    ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
+
+    # First collect indices with scores, then filter by visibility
+    scored_indices = list(range(len(scores)))
+    scored_indices.sort(key=lambda i: scores[i], reverse=True)  # descending
+
+    # Filter by chat scope (chat_id=None means global-only) and collect top k visible
+    filtered = []
+    for i in scored_indices:
+        metadata = dict(records[i].get("metadata") or {})
+        if is_chunk_visible(metadata, chat_id):
+            filtered.append(i)
+        if len(filtered) >= k:
+            break
+
     return [
         {
             "document": Document(
@@ -50,5 +66,5 @@ def bm25_search(
             "channel": "sparse",
             "rank": rank,
         }
-        for rank, i in enumerate(ranked)
+        for rank, i in enumerate(filtered)
     ]

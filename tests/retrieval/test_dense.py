@@ -18,8 +18,8 @@ class FakeStore:
 def test_dense_search_formats_scored_documents():
     store = FakeStore(
         [
-            (Document(page_content="a", metadata={"chunk_id": "a"}), 0.1),
-            (Document(page_content="b", metadata={"chunk_id": "b"}), 0.9),
+            (Document(page_content="a", metadata={"chunk_id": "a", "chat_id": None}), 0.1),
+            (Document(page_content="b", metadata={"chunk_id": "b", "chat_id": None}), 0.9),
         ]
     )
     results = dense_search(store, "question", k=2)

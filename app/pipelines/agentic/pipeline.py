@@ -8,6 +8,7 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from app import config
 from app.pipelines.agentic.graph import get_graph
 from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
+from app.retrieval.scope import normalize_optional_chat_id
 
 
 def _usage(state: dict) -> dict:
@@ -28,11 +29,19 @@ def _usage(state: dict) -> dict:
 def run(request: PipelineRequest) -> PipelineResult:
     started = time.perf_counter()
     cancel_event = threading.Event()
+
+    # Get chat_id from request, handling empty string case
+    chat_id_raw = request.get("chat_id")
+    if chat_id_raw == "":
+        chat_id_raw = None
+
     state = {
         "question": request.get("query", ""),
         "chat_history": request.get("chat_history", ""),
         "language": request.get("language", "English"),
         "prompt_suffix": request.get("prompt_suffix", ""),
+        # Normalize chat_id if provided
+        "chat_id": normalize_optional_chat_id(chat_id_raw),
         "allow_web_fallback": request.get("allow_web_fallback", True),
         "retrieval_attempts": 0,
         "generation_attempts": 0,

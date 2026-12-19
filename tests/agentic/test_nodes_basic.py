@@ -87,7 +87,7 @@ class FakeStore:
             (
                 Document(
                     page_content="dense retrieval text",
-                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1},
+                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1, "chat_id": None},
                 ),
                 0.1,
             )
@@ -102,22 +102,22 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
         {
             "chunk_id": "sha1:a",
             "page_content": "retrieval augmented generation",
-            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
         },
         {
             "chunk_id": "sha1:b",
             "page_content": "cooking pasta",
-            "metadata": {"chunk_id": "sha1:b", "source_file": "b.pdf", "page": 2},
+            "metadata": {"chunk_id": "sha1:b", "source_file": "b.pdf", "page": 2, "chat_id": None},
         },
         {
             "chunk_id": "sha1:c",
             "page_content": "retrieval models",
-            "metadata": {"chunk_id": "sha1:c", "source_file": "c.pdf", "page": 3},
+            "metadata": {"chunk_id": "sha1:c", "source_file": "c.pdf", "page": 3, "chat_id": None},
         },
     ]
     seen = {}
 
-    def fake_bm25(index, records, query, k):
+    def fake_bm25(index, records, query, k, chat_id=None):
         seen["bm25_query"] = query
         return []
 
@@ -127,7 +127,7 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
             {
                 "document": Document(
                     page_content="dense retrieval text",
-                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1},
+                    metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1, "chat_id": None},
                 ),
                 "score": 1.0,
                 "channel": "reranked",
@@ -160,7 +160,7 @@ def test_retrieve_bm25_failure_keeps_dense_results(monkeypatch):
         {
             "chunk_id": "sha1:a",
             "page_content": "retrieval",
-            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
         }
     ]
     app_state.brain.bm25 = object()
@@ -200,7 +200,7 @@ def test_retrieve_bm25_build_failure_degrades_to_dense(monkeypatch):
         {
             "chunk_id": "sha1:a",
             "page_content": "retrieval",
-            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
         }
     ]
     monkeypatch.setattr(
@@ -237,7 +237,7 @@ def test_retrieve_reranker_failure_uses_fused_fallback(monkeypatch):
         {
             "chunk_id": "sha1:a",
             "page_content": "retrieval",
-            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+            "metadata": {"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
         }
     ]
     monkeypatch.setattr(

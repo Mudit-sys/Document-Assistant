@@ -1,9 +1,48 @@
 """Rate limiter unit tests."""
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.config import parse_bool_env
 from app.main import app
 from app.rate_limit import RateLimiter, TokenBucket
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, False),
+        ("true", True),
+        ("TRUE", True),
+        ("True", True),
+        ("1", True),
+        ("yes", True),
+        ("YES", True),
+        ("on", True),
+        ("ON", True),
+        (" false ", False),
+        ("0", False),
+        ("no", False),
+        ("off", False),
+        ("", False),
+        ("maybe", False),
+        ("2", False),
+    ],
+)
+def test_parse_bool_env_table(value, expected):
+    assert parse_bool_env(value) == expected
+
+
+def test_parse_bool_env_unset_uses_default():
+    assert parse_bool_env(None, default=True) is True
+    assert parse_bool_env(None, default=False) is False
+
+
+def test_feature_flags_default_false():
+    from app import config
+
+    assert config.DEMO_MODE is False
+    assert config.RATE_LIMIT_ENABLED is False
 
 
 def test_token_bucket_refills():
@@ -60,11 +99,11 @@ def test_rate_limit_disabled_by_default():
     # We'll monkeypatch in the test to verify nothing happens.
     from app import config
     from unittest.mock import Mock, patch
-    
+
     # Create a mock request
     mock_request = Mock()
     mock_request.app.state.rate_limiter = Mock()
-    
+
     # Patch config.RATE_LIMIT_ENABLED to False (default)
     with patch.object(config, 'RATE_LIMIT_ENABLED', False):
         from app.rate_limit import enforce_rate_limit

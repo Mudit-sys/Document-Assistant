@@ -8,6 +8,7 @@ JSON object per line so the file stays append-friendly and diffable.
 import json
 import os
 import tempfile
+import shutil
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
@@ -15,6 +16,7 @@ from langchain_core.documents import Document
 from app import config
 from app.ingestion.metadata import ensure_chunks_metadata
 from app.llm import get_embeddings
+from app.retrieval.scope import LEGACY_CHAT_ID
 
 DOCSTORE_FILENAME = "chunks.jsonl"
 BM25_FILENAME = "bm25.pkl"
@@ -227,6 +229,146 @@ def _records_have_chunk_ids(records: list[dict]) -> bool:
     )
 
 
+def _is_inside_corpus(resolved_path: str) -> bool:
+    """True only if resolved_path is strictly inside config.CORPUS_DIR."""
+    try:
+        corpus_root = os.path.realpath(os.path.abspath(config.CORPUS_DIR))
+    except (OSError, ValueError):
+        return False
+    path_norm = os.path.normcase(resolved_path)
+    root_norm = os.path.normcase(corpus_root)
+    if path_norm == root_norm:
+        return False
+    try:
+        return os.path.commonpath([path_norm, root_norm]) == root_norm
+    except ValueError:
+        return False
+
+
+def _resolve_corpus_path(value: str) -> str | None:
+    """Resolve a metadata path to a corpus path, or None if it is not inside.
+
+    Absolute paths are normalized directly. Relative paths are tried against
+    the project base, the corpus parent directory, and the working directory;
+    bare filenames therefore never match corpus by name alone.
+    """
+    raw = value.strip()
+    if not raw:
+        return None
+    candidates = []
+    if os.path.isabs(raw):
+        candidates.append(raw)
+    else:
+        bases = [
+            config.BASE_DIR,
+            os.path.dirname(os.path.abspath(config.CORPUS_DIR)),
+            os.getcwd(),
+        ]
+        candidates.extend(os.path.join(base, raw) for base in bases)
+    for candidate in candidates:
+        try:
+            resolved = os.path.realpath(os.path.abspath(candidate))
+        except (OSError, ValueError):
+            continue
+        if _is_inside_corpus(resolved):
+            return resolved
+    return None
+
+
+def _is_bundled_corpus_record(metadata: dict) -> bool:
+    """Return True only when path metadata confidently identifies a corpus file.
+
+    A filename match alone is not sufficient: ``source``/``file_path`` must
+    resolve strictly inside ``config.CORPUS_DIR``. Missing, malformed, or
+    conflicting paths are treated as ambiguous and quarantined.
+
+    Additionally, the resolved path must be an existing regular file,
+    ideally with a .pdf extension. Nonexistent paths and existing non-PDF
+    files must be quarantined.
+    """
+    candidates = []
+    for key in ("source", "file_path"):
+        value = metadata.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            return False
+        candidates.append(value.strip())
+
+    if not candidates:
+        return False
+
+    resolved_paths = []
+    for value in candidates:
+        resolved = _resolve_corpus_path(value)
+        if resolved is None:
+            return False
+
+        # Check if the resolved path exists and is a regular file
+        if not os.path.isfile(resolved):
+            return False
+
+        # Check if it's a PDF file (case-insensitive)
+        if not resolved.lower().endswith(".pdf"):
+            # Not a PDF - quarantine
+            return False
+
+        resolved_paths.append(resolved)
+
+    source_file = metadata.get("source_file")
+    if source_file is not None:
+        if not isinstance(source_file, str) or not source_file.strip():
+            return False
+        basename = os.path.basename(source_file.strip())
+        if not any(
+            os.path.normcase(os.path.basename(path)) == os.path.normcase(basename)
+            for path in resolved_paths
+        ):
+            return False
+
+    return True
+
+
+def _migrate_legacy_chat_ids(records: list[dict], db_path: str | None = None) -> tuple[list[dict], bool]:
+    """Migrate legacy records lacking chat_id metadata.
+
+    For each record missing a chat_id metadata key:
+    - If its original source/file_path lies inside CORPUS_DIR -> chat_id=None
+    - Otherwise (including ambiguous/missing paths) -> chat_id=LEGACY_CHAT_ID
+
+    Persists migrated records to chunks.jsonl after creating a one-time backup.
+    If the original docstore exists and its backup cannot be created, raises
+    before writing so chunks.jsonl stays unchanged.
+    Returns (updated_records, changed).
+    """
+    changed = False
+
+    for record in records:
+        metadata = record.get("metadata", {})
+        # Skip if chat_id already present
+        if "chat_id" in metadata:
+            continue
+
+        if _is_bundled_corpus_record(metadata):
+            metadata["chat_id"] = None
+        else:
+            metadata["chat_id"] = LEGACY_CHAT_ID
+
+        record["metadata"] = metadata
+        changed = True
+
+    # Persist migrated records to chunks.jsonl, backing up the original once.
+    if changed:
+        path = docstore_path(db_path)
+        backup_path = path + ".pre-scope.bak"
+        if os.path.exists(path) and not os.path.exists(backup_path):
+            # Let backup failures abort migration before the docstore is touched.
+            shutil.copy2(path, backup_path)
+        _write_records(records, path)
+
+    return records, changed
+
+
 def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
     """Load FAISS and its docstore, repairing metadata in both directions."""
     path = db_path or config.DB_PATH
@@ -250,6 +392,8 @@ def load_store(db_path: str | None = None) -> tuple[FAISS, list[dict]]:
             "rebuilding docstore from the index."
         )
         records = _backfill_from_faiss(vector_store)
-    else:
-        _reconcile_faiss_metadata(vector_store, records)
+
+    # Apply legacy migration before reconciling FAISS metadata.
+    records, _ = _migrate_legacy_chat_ids(records, path)
+    _reconcile_faiss_metadata(vector_store, records)
     return vector_store, records

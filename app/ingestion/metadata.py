@@ -23,9 +23,12 @@ def content_hash(text: str) -> str:
     return hashlib.sha1(normalize_text(text).encode("utf-8")).hexdigest()
 
 
-def chunk_id_for(source_file: str, page: object, text: str) -> str:
-    """Deterministic ID: source_file + page + normalized text."""
+def chunk_id_for(source_file: str, page: object, text: str, chat_id: str | None = None) -> str:
+    """Deterministic ID: source_file + page + normalized text [+ chat_id when non-empty]."""
     payload = f"{source_file}\0{page}\0{normalize_text(text)}"
+    # Only include non-empty chat_id in hash payload
+    if chat_id and chat_id.strip():
+        payload += f"\0{chat_id}"
     digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
     return f"sha1:{digest}"
 
@@ -37,6 +40,8 @@ def ensure_chunk_metadata(doc: Document, ordinal: int) -> Document:
     if page is None:
         page = DEFAULT_PAGE
 
+    chat_id = doc.metadata.get("chat_id")
+
     existing_id = doc.metadata.get("chunk_id")
     existing_hash = doc.metadata.get("content_hash")
     new_hash = content_hash(doc.page_content)
@@ -46,14 +51,14 @@ def ensure_chunk_metadata(doc: Document, ordinal: int) -> Document:
     doc.metadata["ordinal"] = ordinal
     doc.metadata["content_hash"] = new_hash
     if not existing_id or not isinstance(existing_id, str):
-        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
+        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content, chat_id)
     elif (
         existing_id.startswith("sha1:")
         and existing_hash
         and existing_hash != new_hash
     ):
         # Content changed: keep the ID in sync with what the chunk now says.
-        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content)
+        doc.metadata["chunk_id"] = chunk_id_for(source_file, page, doc.page_content, chat_id)
     return doc
 
 

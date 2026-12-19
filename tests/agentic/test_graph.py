@@ -18,7 +18,7 @@ class FakeStore:
             (
                 Document(
                     page_content="retrieval augmented generation",
-                    metadata={"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+                    metadata={"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
                 ),
                 0.1,
             )
@@ -35,12 +35,12 @@ def _docstore():
         {
             "chunk_id": "sha1:b",
             "page_content": "cooking pasta",
-            "metadata": {"chunk_id": "sha1:b", "source_file": "b.pdf", "page": 2},
+            "metadata": {"chunk_id": "sha1:b", "source_file": "b.pdf", "page": 2, "chat_id": None},
         },
         {
             "chunk_id": "sha1:c",
             "page_content": "retrieval models",
-            "metadata": {"chunk_id": "sha1:c", "source_file": "c.pdf", "page": 3},
+            "metadata": {"chunk_id": "sha1:c", "source_file": "c.pdf", "page": 3, "chat_id": None},
         },
     ]
 
@@ -50,7 +50,7 @@ def _fixed_rerank(query, candidates, top_k):
         {
             "document": Document(
                 page_content="retrieval augmented generation",
-                metadata={"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1},
+                metadata={"chunk_id": "sha1:a", "source_file": "a.pdf", "page": 1, "chat_id": None},
             ),
             "score": 1.0,
             "channel": "reranked",

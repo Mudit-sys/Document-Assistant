@@ -10,6 +10,7 @@ class RAGState(TypedDict, total=False):
     chat_history: str
     language: str
     prompt_suffix: str
+    chat_id: str
     rewritten_question: str
     route: str
     candidates: list[Document]

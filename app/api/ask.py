@@ -18,6 +18,7 @@ from app.pipelines import advanced, naive
 from app.pipelines.agentic import pipeline as agentic_pipeline
 from app.pipelines.base import PipelineRequest
 from app.rate_limit import enforce_rate_limit
+from app.retrieval.scope import normalize_chat_id
 from app.state import brain
 from app.suggestions import DELIMITER, split_raw_answer, suggestion_suffix
 
@@ -33,6 +34,7 @@ class ChatRequest(BaseModel):
     search_mode: str = "pdf"  # 'pdf' or 'web'
     mode: Literal["naive", "advanced", "agentic"] = "naive"
     allow_web_fallback: bool = True
+    chat_id: str = Field(default="", max_length=100)
 
 
 PIPELINES = {
@@ -150,10 +152,19 @@ def _web_fallback(request: ChatRequest, answer: str, suggestions: list[str]):
 @router.post("/api/chat", dependencies=[Depends(enforce_rate_limit)])
 async def chat_endpoint(request: ChatRequest):
     started = time.perf_counter()
-    brain.ensure_loaded()
     try:
+        # Validate/canonicalize chat_id based on search_mode before loading brain.
+        chat_id = request.chat_id
+        if request.search_mode == "pdf" or request.chat_id:
+            try:
+                chat_id = normalize_chat_id(request.chat_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+
         if request.search_mode == "web":
             return _explicit_web_search(request, started)
+
+        brain.ensure_loaded()
 
         if request.mode not in PIPELINES:
             raise HTTPException(
@@ -178,6 +189,7 @@ async def chat_endpoint(request: ChatRequest):
             language=request.language,
             mode=request.mode,
             allow_web_fallback=request.allow_web_fallback,
+            chat_id=chat_id,
         )
         result = PIPELINES[request.mode](pipeline_request)
         answer = result["answer"]

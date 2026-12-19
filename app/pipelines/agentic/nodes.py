@@ -106,9 +106,10 @@ def rewrite(state: RAGState) -> RAGState:
 def retrieve(state: RAGState) -> RAGState:
     _check_cancelled(state)
     query = state.get("rewritten_question") or state.get("question", "")
+    chat_id = state.get("chat_id")
     trace = list(state.get("trace", []))
     candidates = retrieve_candidates(
-        query, trace=trace, include_stages=False
+        query, trace=trace, include_stages=False, chat_id=chat_id
     )
     state["candidates"] = [item["document"] for item in candidates]
     state["trace"] = trace
