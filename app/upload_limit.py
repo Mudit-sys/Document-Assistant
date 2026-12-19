@@ -57,6 +57,7 @@ class UploadBodyLimitMiddleware:
         response_headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode("ascii")),
+            (b"vary", b"Origin"),
         ]
         origin = request_headers.get("origin", "")
         if origin.rstrip("/") in config.ALLOWED_FRONTEND_ORIGINS:

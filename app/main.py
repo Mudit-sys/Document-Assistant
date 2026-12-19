@@ -22,7 +22,8 @@ app.state.rate_limiter = RateLimiter(
 )
 
 app.add_middleware(
-    UploadBodyLimitMiddleware, max_bytes=config.MAX_UPLOAD_BYTES
+    UploadBodyLimitMiddleware,
+    max_bytes=config.MAX_UPLOAD_BYTES + config.MULTIPART_OVERHEAD_BYTES,
 )
 app.add_middleware(
     CORSMiddleware,

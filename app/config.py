@@ -68,5 +68,8 @@ RATE_LIMIT_MAX_KEYS = int(os.getenv("RATE_LIMIT_MAX_KEYS", "10000"))
 RATE_LIMIT_IDLE_TTL_S = int(os.getenv("RATE_LIMIT_IDLE_TTL_S", "600"))
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+# Multipart framing adds overhead beyond the file itself; the post-write check
+# still enforces the exact file-size limit.
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 MAX_QUERY_CHARS = int(os.getenv("MAX_QUERY_CHARS", "4000"))
 MAX_CHAT_HISTORY_CHARS = int(os.getenv("MAX_CHAT_HISTORY_CHARS", "50000"))
