@@ -11,14 +11,26 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def parse_bool_env(value: str | None, default: bool = False) -> bool:
+    """Parse environment variable as boolean.
+    
+    Accepts '1', 'true', 'yes', 'on' (case-insensitive) as True.
+    Any other value returns False unless default is specified.
+    """
+    if value is None:
+        return default
+    value_lower = value.strip().lower()
+    return value_lower in ('1', 'true', 'yes', 'on')
+
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Storage
-AUTH_DB_PATH = os.getenv("AUTH_DB_PATH", os.path.join(BASE_DIR, "auth.sqlite3"))
 DB_PATH = os.path.join(BASE_DIR, "faiss_index")
 DATASET_DIR = os.path.join(BASE_DIR, "dataset")
 
-# HTTP / auth
+# HTTP
 ALLOWED_FRONTEND_ORIGINS = [
     origin.strip().rstrip("/")
     for origin in os.getenv(
@@ -27,23 +39,6 @@ ALLOWED_FRONTEND_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
-AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "lax").lower()
-AUTH_COOKIE_SECURE = os.getenv(
-    "AUTH_COOKIE_SECURE", "true" if os.getenv("RENDER") else "false"
-).lower() in {"1", "true", "yes", "on"}
-if AUTH_COOKIE_SAMESITE not in {"lax", "strict", "none"}:
-    raise RuntimeError("AUTH_COOKIE_SAMESITE must be lax, strict, or none")
-if AUTH_COOKIE_SAMESITE == "none" and not AUTH_COOKIE_SECURE:
-    raise RuntimeError("AUTH_COOKIE_SECURE must be true when SameSite=None")
-
-AUTH_SESSION_COOKIE = "paper_assistant_session"
-AUTH_SESSION_TTL = 60 * 60 * 24 * 7
-
-SCRYPT_N = 2**14
-SCRYPT_R = 8
-SCRYPT_P = 1
-SCRYPT_KEY_LENGTH = 64
-SCRYPT_MAX_MEMORY = 64 * 1024 * 1024
 
 # Models
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
@@ -73,3 +68,7 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 MAX_QUERY_CHARS = int(os.getenv("MAX_QUERY_CHARS", "4000"))
 MAX_CHAT_HISTORY_CHARS = int(os.getenv("MAX_CHAT_HISTORY_CHARS", "50000"))
+
+# Feature toggles (Phase 5.5)
+RATE_LIMIT_ENABLED = parse_bool_env(os.getenv("RATE_LIMIT_ENABLED"), False)
+DEMO_MODE = parse_bool_env(os.getenv("DEMO_MODE"), False)
