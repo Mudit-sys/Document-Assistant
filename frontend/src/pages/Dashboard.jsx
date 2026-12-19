@@ -7,6 +7,7 @@ import ChatHeader from "../components/ChatHeader";
 import MessageList from "../components/MessageList";
 import ChatInput from "../components/ChatInput";
 import PdfViewer from "../components/PdfViewer";
+import { buildChatHistory } from "../utils/chatHistory";
 
 const Dashboard = ({ isAdmin }) => {
   const navigate = useNavigate();
@@ -21,7 +22,6 @@ const Dashboard = ({ isAdmin }) => {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingSessionId, setLoadingSessionId] = useState(null);
-  const [chatHistoryStr, setChatHistoryStr] = useState("");
 
   const [uploading, setUploading] = useState(false);
   const [selectedPdfUrl, setSelectedPdfUrl] = useState(null);
@@ -199,14 +199,6 @@ const Dashboard = ({ isAdmin }) => {
       );
     });
   }, [messages, sessionsReady]);
-
-  useEffect(() => {
-    let history = "";
-    messages.forEach((message) => {
-      history += `${message.role}: ${message.text}\n`;
-    });
-    setChatHistoryStr(history);
-  }, [messages]);
 
   useEffect(() => {
     if (!sessionsReady || sessions.length === 0) return;
@@ -444,7 +436,7 @@ const Dashboard = ({ isAdmin }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: userMsg,
-          chat_history: `${chatHistoryStr}${historyAppend}`,
+          chat_history: buildChatHistory(messages, historyAppend),
           language: targetLanguage,
           search_mode: searchMode,
           mode: mode,

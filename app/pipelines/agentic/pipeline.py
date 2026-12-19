@@ -15,6 +15,7 @@ def _usage(state: dict) -> dict:
         "llm_calls": state.get("_llm_calls", 0),
         "retries": state.get("retrieval_attempts", 0)
         + state.get("generation_attempts", 0),
+        "fallback_used": bool(state.get("used_web_fallback", False)),
     }
     if state.get("unverified"):
         usage["unverified"] = True

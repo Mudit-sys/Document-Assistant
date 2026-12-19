@@ -292,6 +292,52 @@ def test_overlong_query_is_rejected_by_validation():
     assert response.status_code == 422
 
 
+def test_overlong_chat_history_is_rejected_by_validation():
+    response = client.post(
+        "/api/chat", json={"query": "hello", "chat_history": "x" * 50001}
+    )
+    assert response.status_code == 422
+
+
+def test_agentic_web_fallback_telemetry(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        "app.api.ask.telemetry.record",
+        lambda **kwargs: captured.update(kwargs),
+    )
+    fake_result = {
+        "answer": "Web answer",
+        "suggestions": [],
+        "citations": [],
+        "trace": [],
+        "latency_ms": 1,
+        "usage": {"llm_calls": 2, "retries": 1, "fallback_used": True},
+    }
+    ask_api.PIPELINES["agentic"] = lambda request: fake_result
+    try:
+        response = client.post(
+            "/api/chat", json={"query": "hello", "mode": "agentic"}
+        )
+    finally:
+        ask_api.PIPELINES["agentic"] = ask_api.agentic_pipeline.run
+
+    assert response.status_code == 200
+    assert captured["mode"] == "agentic"
+    assert captured["fallback_used"] is True
+    assert captured["llm_calls"] == 2
+
+
+def test_telemetry_failure_does_not_break_chat(monkeypatch):
+    monkeypatch.setattr(
+        "app.telemetry.logger.info",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("log down")),
+    )
+    response = client.post(
+        "/api/chat", json={"query": "What is RAG?", "mode": "naive"}
+    )
+    assert response.status_code == 200
+
+
 def test_agentic_mode_dispatches_to_agentic_pipeline():
     fake_result = {
         "answer": "Agentic answer",

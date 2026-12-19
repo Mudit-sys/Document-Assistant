@@ -31,23 +31,55 @@ class TokenBucket:
 
 
 class RateLimiter:
-    def __init__(self, capacity: float, refill_per_second: float):
+    def __init__(
+        self,
+        capacity: float,
+        refill_per_second: float,
+        max_entries: int = 10000,
+        idle_ttl: float = 600.0,
+    ):
         self.capacity = capacity
         self.refill_per_second = refill_per_second
+        self.max_entries = max(1, int(max_entries))
+        self.idle_ttl = float(idle_ttl)
         self._buckets: dict[str, TokenBucket] = {}
         self._lock = Lock()
+        self._last_prune = time.monotonic()
 
     def allow(self, key: str) -> bool:
+        now = time.monotonic()
         with self._lock:
+            if (
+                len(self._buckets) >= self.max_entries
+                or now - self._last_prune >= 60.0
+            ):
+                self._prune(now)
             bucket = self._buckets.get(key)
             if bucket is None:
                 bucket = TokenBucket(self.capacity, self.refill_per_second)
                 self._buckets[key] = bucket
-            return bucket.allow()
+            return bucket.allow(now)
+
+    def _prune(self, now: float) -> None:
+        stale = [
+            key
+            for key, bucket in self._buckets.items()
+            if now - bucket.updated_at > self.idle_ttl
+        ]
+        for key in stale:
+            del self._buckets[key]
+        while len(self._buckets) > self.max_entries - 1:
+            oldest = min(
+                self._buckets,
+                key=lambda key: self._buckets[key].updated_at,
+            )
+            del self._buckets[oldest]
+        self._last_prune = now
 
     def reset(self) -> None:
         with self._lock:
             self._buckets.clear()
+            self._last_prune = time.monotonic()
 
 
 def enforce_rate_limit(request: Request) -> None:

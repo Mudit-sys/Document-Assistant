@@ -54,12 +54,11 @@ async def upload_document(file: UploadFile = File(...)):
     validate_upload_size(file.size)
     file_path = os.path.join(DATASET_DIR, filename)
 
-    # Save the PDF to disk securely
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-
     import gc
     try:
+        # Save the PDF to disk securely
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
         validate_upload_size(os.path.getsize(file_path))
         # Load ONLY the newly uploaded file to save RAM
         from langchain_community.document_loaders import PyMuPDFLoader

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from app import state as app_state
-from app.api.ingest import validate_upload_size
+from app.api.ingest import upload_document, validate_upload_size
 from app.config import MAX_UPLOAD_BYTES
 from app.ingestion.metadata import ensure_chunks_metadata
 from app.main import app
@@ -234,3 +234,57 @@ def test_validate_upload_size_rejects_large_files():
 
     validate_upload_size(MAX_UPLOAD_BYTES)
     validate_upload_size(None)
+
+
+def test_upload_endpoint_rejects_declared_oversize_file(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.ingest.MAX_UPLOAD_BYTES", 10)
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+
+    response = client.post(
+        "/api/upload", files={"file": ("big.pdf", b"x" * 100, "application/pdf")}
+    )
+
+    assert response.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_upload_without_declared_size_is_rejected_and_cleaned(tmp_path, monkeypatch):
+    import asyncio
+    import io
+
+    monkeypatch.setattr("app.api.ingest.MAX_UPLOAD_BYTES", 10)
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+
+    class FakeUpload:
+        filename = "big.pdf"
+        size = None
+        file = io.BytesIO(b"x" * 100)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_document(FakeUpload()))
+
+    assert exc.value.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_upload_copy_failure_cleans_partial_file(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr("app.api.ingest.MAX_UPLOAD_BYTES", 10**9)
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+
+    class FailingFile:
+        @staticmethod
+        def read(*args):
+            raise OSError("disk full")
+
+    class FakeUpload:
+        filename = "broken.pdf"
+        size = None
+        file = FailingFile()
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_document(FakeUpload()))
+
+    assert exc.value.status_code == 500
+    assert list(tmp_path.iterdir()) == []

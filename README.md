@@ -133,11 +133,16 @@ The image pre-downloads the embedding model and reranker at build time, then ser
 | `AUTH_COOKIE_SECURE` | `false` | Set `true` on HTTPS deployments |
 | `AUTH_COOKIE_SAMESITE` | `lax` | Use `none` (with secure cookies) for cross-site frontend/API |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP limit for LLM/ingestion endpoints |
+| `RATE_LIMIT_MAX_KEYS` | `10000` | Maximum tracked client IPs before eviction |
+| `RATE_LIMIT_IDLE_TTL_S` | `600` | Idle seconds before a client bucket is evicted |
 | `MAX_UPLOAD_MB` | `25` | Maximum PDF upload size |
 | `MAX_QUERY_CHARS` | `4000` | Maximum chat query length |
+| `MAX_CHAT_HISTORY_CHARS` | `50000` | Maximum chat history length (the UI keeps the most recent messages within this budget) |
 | `AGENT_MAX_RETRIEVAL` | `2` | Retries after the initial retrieval (3 total) |
 | `AGENT_MAX_GENERATION` | `2` | Retries after the initial generation (2 total) |
 | `AGENT_TOTAL_TIMEOUT_S` | `90` | Cooperative agent timeout |
+
+Rate limiting is per client IP and shared across chat, upload, scrape, YouTube, vision, and title requests (one bucket per IP). Behind a reverse proxy, `request.client.host` is the proxy's address unless Uvicorn is configured to trust proxy headers. Set `--proxy-headers --forwarded-allow-ips <proxy-ip>` on the Uvicorn command line (or the equivalent `FORWARDED_ALLOW_IPS` env var) only for the exact proxy addresses that can reach the app; never trust `X-Forwarded-For` from arbitrary clients.
 
 ## The Science: RAG Implementation
 

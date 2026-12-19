@@ -15,3 +15,11 @@ def test_record_emits_json_event(caplog):
     assert payload["mode"] == "naive"
     assert payload["latency_ms"] == 5
     assert payload["llm_calls"] == 1
+
+
+def test_record_swallows_logger_failures(monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("log sink down")
+
+    monkeypatch.setattr(telemetry.logger, "info", fail)
+    telemetry.record(mode="naive")

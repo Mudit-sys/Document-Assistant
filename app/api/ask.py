@@ -98,6 +98,7 @@ def _explicit_web_search(request: ChatRequest, started: float):
         latency_ms=latency_ms,
         llm_calls=1,
         retries=0,
+        unverified=False,
         fallback_used=False,
     )
     return {
@@ -186,7 +187,7 @@ async def chat_endpoint(request: ChatRequest):
         sources = _sources_from_citations(citations)
         usage = dict(result.get("usage", {}))
 
-        used_web = False
+        used_web = bool(usage.get("fallback_used", False))
         if (
             request.mode != "agentic"
             and request.allow_web_fallback
