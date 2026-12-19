@@ -89,7 +89,7 @@ def create_rag_chain(vector_store, chat_id: str | None = None):
     return RunnableParallel(
         {
             "context": itemgetter("input") | retriever,
-            "input": itemgetter("input"),
+            "input": (lambda x: x.get("llm_query", x["input"])),
             "chat_history": itemgetter("chat_history"),
         }
     ).assign(answer=rag_chain_from_docs)
@@ -124,7 +124,8 @@ def run(request: PipelineRequest) -> PipelineResult:
     llm_query = request.get("query", "") + request.get("prompt_suffix", "")
     response = chain_to_use.invoke(
         {
-            "input": llm_query,
+            "input": request.get("query", ""),  # Raw query for retrieval
+            "llm_query": llm_query,  # Suffixed query for LLM prompt
             "chat_history": request.get("chat_history", ""),
         }
     )
