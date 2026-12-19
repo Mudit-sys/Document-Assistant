@@ -1,11 +1,13 @@
 """Vision endpoint backed by Groq's multimodal chat completions."""
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+
+from app.rate_limit import enforce_rate_limit
 
 router = APIRouter()
 
 
-@router.post("/api/vision")
+@router.post("/api/vision", dependencies=[Depends(enforce_rate_limit)])
 async def process_vision(image: UploadFile = File(...), query: str = Form("Analyze this image and explain any math, charts, or diagrams in extreme detail.")):
     try:
         import base64

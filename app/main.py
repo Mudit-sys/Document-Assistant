@@ -1,12 +1,22 @@
 """FastAPI application assembly."""
 
+import logging
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.api import ask, auth, chats, ingest, misc, vision
+from app.rate_limit import RateLimiter
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
 app = FastAPI(title="Dynamic RAG AI Server")
+app.state.rate_limiter = RateLimiter(
+    capacity=config.RATE_LIMIT_PER_MINUTE,
+    refill_per_second=config.RATE_LIMIT_PER_MINUTE / 60,
+)
 
 app.add_middleware(
     CORSMiddleware,

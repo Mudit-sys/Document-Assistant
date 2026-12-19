@@ -113,6 +113,32 @@ Sign-up stores usernames and scrypt password hashes in the SQLite database at `a
 
 The default frontend origins are `http://localhost:5173` and `http://127.0.0.1:5173`. Set `FRONTEND_ORIGINS` to a comma-separated allowlist for production. HTTPS deployments should set `AUTH_COOKIE_SECURE=true`. If the frontend and API are on different sites, also set `AUTH_COOKIE_SAMESITE=none`; this requires HTTPS and secure cookies.
 
+## Docker and Hugging Face Spaces
+
+Build and run the API with the bundled Dockerfile:
+
+```bash
+docker build -t agentic-rag .
+docker run -p 8080:8080 --env-file .env agentic-rag
+```
+
+The image pre-downloads the embedding model and reranker at build time, then serves `app.main:app` on port 8080. For Hugging Face Spaces, create a **Docker** Space and push this repository; set the secrets/environment variables below in the Space settings.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | required | Chat generation, grading, and groundedness checks |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq model name |
+| `AUTH_DB_PATH` | `auth.sqlite3` | Use a path on a persistent disk for accounts/chats |
+| `FRONTEND_ORIGINS` | localhost:5173 | Comma-separated allowed browser origins |
+| `AUTH_COOKIE_SECURE` | `false` | Set `true` on HTTPS deployments |
+| `AUTH_COOKIE_SAMESITE` | `lax` | Use `none` (with secure cookies) for cross-site frontend/API |
+| `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP limit for LLM/ingestion endpoints |
+| `MAX_UPLOAD_MB` | `25` | Maximum PDF upload size |
+| `MAX_QUERY_CHARS` | `4000` | Maximum chat query length |
+| `AGENT_MAX_RETRIEVAL` | `2` | Retries after the initial retrieval (3 total) |
+| `AGENT_MAX_GENERATION` | `2` | Retries after the initial generation (2 total) |
+| `AGENT_TOTAL_TIMEOUT_S` | `90` | Cooperative agent timeout |
+
 ## The Science: RAG Implementation
 
 This architecture is originally inspired by:

@@ -10,12 +10,14 @@ import os
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
+from app import config, telemetry
 from app.pipelines import advanced, naive
 from app.pipelines.agentic import pipeline as agentic_pipeline
 from app.pipelines.base import PipelineRequest
+from app.rate_limit import enforce_rate_limit
 from app.state import brain
 from app.suggestions import DELIMITER, split_raw_answer, suggestion_suffix
 
@@ -23,8 +25,10 @@ router = APIRouter()
 
 
 class ChatRequest(BaseModel):
-    query: str
-    chat_history: str = ""
+    query: str = Field(max_length=config.MAX_QUERY_CHARS)
+    chat_history: str = Field(
+        default="", max_length=config.MAX_CHAT_HISTORY_CHARS
+    )
     language: str = "English"
     search_mode: str = "pdf"  # 'pdf' or 'web'
     mode: Literal["naive", "advanced", "agentic"] = "naive"
@@ -88,13 +92,21 @@ def _explicit_web_search(request: ChatRequest, started: float):
             "page": "Live Internet Data",
         }
     ]
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    telemetry.record(
+        mode="web",
+        latency_ms=latency_ms,
+        llm_calls=1,
+        retries=0,
+        fallback_used=False,
+    )
     return {
         "answer": answer,
         "sources": sources,
         "citations": [],
         "suggestions": suggestions,
         "trace": [{"step": "web_search", "decision": "explicit", "detail": {}}],
-        "latency_ms": int((time.perf_counter() - started) * 1000),
+        "latency_ms": latency_ms,
         "usage": {"llm_calls": 1, "retries": 0},
         "mode": "web",
     }
@@ -134,7 +146,7 @@ def _web_fallback(request: ChatRequest, answer: str, suggestions: list[str]):
         return answer, [], suggestions, False
 
 
-@router.post("/api/chat")
+@router.post("/api/chat", dependencies=[Depends(enforce_rate_limit)])
 async def chat_endpoint(request: ChatRequest):
     started = time.perf_counter()
     brain.ensure_loaded()
@@ -174,6 +186,7 @@ async def chat_endpoint(request: ChatRequest):
         sources = _sources_from_citations(citations)
         usage = dict(result.get("usage", {}))
 
+        used_web = False
         if (
             request.mode != "agentic"
             and request.allow_web_fallback
@@ -196,13 +209,22 @@ async def chat_endpoint(request: ChatRequest):
                     {"step": "web_fallback", "decision": "triggered", "detail": {}}
                 )
 
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        telemetry.record(
+            mode=request.mode,
+            latency_ms=latency_ms,
+            llm_calls=usage.get("llm_calls", 0),
+            retries=usage.get("retries", 0),
+            unverified=usage.get("unverified", False),
+            fallback_used=used_web,
+        )
         return {
             "answer": answer,
             "sources": sources,
             "citations": citations,
             "suggestions": suggestions,
             "trace": result["trace"],
-            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "latency_ms": latency_ms,
             "usage": usage,
             "mode": request.mode,
         }

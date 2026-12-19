@@ -3,15 +3,25 @@
 import os
 import shutil
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.config import DATASET_DIR, DB_PATH
+from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB
 from app.ingestion.index import add_to_store, create_store, load_docstore
 from app.pipelines.naive import create_rag_chain
+from app.rate_limit import enforce_rate_limit
 from app.state import brain
 from ingest import chunk_documents
 
 router = APIRouter()
+
+
+def validate_upload_size(size_bytes: int | None) -> None:
+    """Reject uploads larger than the configured limit."""
+    if size_bytes is not None and size_bytes > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the {MAX_UPLOAD_MB} MB upload limit.",
+        )
 
 
 def _create_store_or_raise(chunks):
@@ -30,7 +40,7 @@ def _refresh_docstore():
     brain.bm25 = None
 
 
-@router.post("/api/upload")
+@router.post("/api/upload", dependencies=[Depends(enforce_rate_limit)])
 async def upload_document(file: UploadFile = File(...)):
     """
     Dynamically ingests a user-uploaded PDF into the AI's mathematical brain.
@@ -41,6 +51,7 @@ async def upload_document(file: UploadFile = File(...)):
     filename = os.path.basename(file.filename or "")
     if not filename or filename != file.filename:
         raise HTTPException(status_code=400, detail="Invalid file name.")
+    validate_upload_size(file.size)
     file_path = os.path.join(DATASET_DIR, filename)
 
     # Save the PDF to disk securely
@@ -49,6 +60,7 @@ async def upload_document(file: UploadFile = File(...)):
 
     import gc
     try:
+        validate_upload_size(os.path.getsize(file_path))
         # Load ONLY the newly uploaded file to save RAM
         from langchain_community.document_loaders import PyMuPDFLoader
         loader = PyMuPDFLoader(file_path)
@@ -113,7 +125,7 @@ async def upload_document(file: UploadFile = File(...)):
         gc.collect()  # Force memory cleanup after heavy processing
 
 
-@router.post("/api/youtube")
+@router.post("/api/youtube", dependencies=[Depends(enforce_rate_limit)])
 async def process_youtube(link: str = Form(...)):
     brain.ensure_loaded()
     try:
@@ -179,7 +191,7 @@ async def wipe_memory():
     return {"success": True, "message": "Memory Wiped"}
 
 
-@router.post("/api/scrape")
+@router.post("/api/scrape", dependencies=[Depends(enforce_rate_limit)])
 async def scrape_website(link: str = Form(...)):
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(

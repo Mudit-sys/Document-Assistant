@@ -287,6 +287,11 @@ def test_unknown_mode_is_rejected_by_validation():
     assert response.status_code == 422
 
 
+def test_overlong_query_is_rejected_by_validation():
+    response = client.post("/api/chat", json={"query": "x" * 4001})
+    assert response.status_code == 422
+
+
 def test_agentic_mode_dispatches_to_agentic_pipeline():
     fake_result = {
         "answer": "Agentic answer",

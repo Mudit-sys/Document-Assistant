@@ -3,10 +3,11 @@
 import os
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.config import DATASET_DIR
+from app.rate_limit import enforce_rate_limit
 from app.state import brain
 
 router = APIRouter()
@@ -39,7 +40,7 @@ async def get_metrics():
     }
 
 
-@router.post("/api/title")
+@router.post("/api/title", dependencies=[Depends(enforce_rate_limit)])
 async def generate_title(request: TitleRequest):
     try:
         from langchain_core.prompts import PromptTemplate

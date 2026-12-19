@@ -3,10 +3,13 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from app import state as app_state
+from app.api.ingest import validate_upload_size
+from app.config import MAX_UPLOAD_BYTES
 from app.ingestion.metadata import ensure_chunks_metadata
 from app.main import app
 
@@ -222,3 +225,12 @@ def test_upload_keeps_faiss_and_docstore_aligned(tmp_path, monkeypatch):
             app_state.brain.vector_store.index_to_docstore_id[0]
         ].metadata["chunk_id"]
     )
+
+
+def test_validate_upload_size_rejects_large_files():
+    with pytest.raises(HTTPException) as exc:
+        validate_upload_size(MAX_UPLOAD_BYTES + 1)
+    assert exc.value.status_code == 413
+
+    validate_upload_size(MAX_UPLOAD_BYTES)
+    validate_upload_size(None)
