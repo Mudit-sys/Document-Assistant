@@ -78,7 +78,7 @@ curl -X POST http://localhost:8080/api/chat \
 
 Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `POST /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
 
-Agentic guardrails: `AGENT_MAX_RETRIEVAL=2`, `AGENT_MAX_GENERATION=2`, `AGENT_TOTAL_TIMEOUT_S=90`, and structured JSON parsing with one retry. The `trace` field shows each node's decision.
+Agentic guardrails: up to 3 retrieval passes (1 initial + 2 retries), up to 2 generation passes (1 initial + 1 retry), `AGENT_TOTAL_TIMEOUT_S=90`, and structured JSON parsing with one retry. The `trace` field shows each node's decision.
 
 ```mermaid
 flowchart LR

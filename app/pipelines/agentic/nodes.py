@@ -93,6 +93,8 @@ def rewrite(state: RAGState) -> RAGState:
         {
             "chat_history": state.get("chat_history", ""),
             "question": state.get("question", ""),
+            "previous_query": state.get("rewritten_question", ""),
+            "grader_reasons": "\n".join(state.get("grader_reasons", [])),
         },
         on_call=lambda: _json_call(state),
     )
@@ -119,6 +121,7 @@ def grade(state: RAGState) -> RAGState:
     question = state.get("rewritten_question") or state.get("question", "")
     if not candidates:
         state["documents"] = []
+        state["grader_reasons"] = []
         state["retrieval_attempts"] = state.get("retrieval_attempts", 0) + 1
         return append_trace(state, "grade", "no candidates", {"relevant": 0})
 
@@ -136,12 +139,14 @@ def grade(state: RAGState) -> RAGState:
         # Grader failure is conservative: keep candidates rather than drop
         # every document and force a retry.
         state["documents"] = list(candidates)
+        state["grader_reasons"] = []
         return append_trace(
             state, "grade", "grader unavailable; kept candidates", {}
         )
 
     relevant = []
     seen_indices = set()
+    reasons = []
     for item in grades:
         if not isinstance(item, dict):
             continue
@@ -150,6 +155,9 @@ def grade(state: RAGState) -> RAGState:
         except (TypeError, ValueError):
             continue
         verdict = str(item.get("relevant", "")).lower()
+        reason = str(item.get("reason", "")).strip()
+        if reason:
+            reasons.append(reason)
         if (
             0 <= index < len(candidates)
             and verdict == "yes"
@@ -159,13 +167,17 @@ def grade(state: RAGState) -> RAGState:
             relevant.append(candidates[index])
 
     state["documents"] = relevant
+    state["grader_reasons"] = reasons
     if len(relevant) < config.MIN_RELEVANT_CHUNKS:
         state["retrieval_attempts"] = state.get("retrieval_attempts", 0) + 1
     return append_trace(
         state,
         "grade",
         f"{len(relevant)} relevant",
-        {"retrieval_attempts": state.get("retrieval_attempts", 0)},
+        {
+            "retrieval_attempts": state.get("retrieval_attempts", 0),
+            "reasons": reasons,
+        },
     )
 
 
@@ -191,6 +203,8 @@ def generate(state: RAGState) -> RAGState:
             "unsupported_claims": "\n".join(state.get("unsupported_claims", [])),
         },
     )
+    # The API supplies prompt_suffix; nodes parse the `|||` suggestion
+    # protocol through the shared app.suggestions helper.
     answer, suggestions = split_raw_answer(raw_answer)
     citations = parse_citations(answer, rendered_citations)
     if not citations:
@@ -238,8 +252,8 @@ def check(state: RAGState) -> RAGState:
     )
     if parsed is None:
         state["grounded"] = False
-        state["generation_attempts"] = state.get("generation_attempts", 0) + 1
         state["unsupported_claims"] = []
+        _mark_generation_retry(state)
         return append_trace(
             state, "check", "checker unavailable; ungrounded", {}
         )
@@ -249,13 +263,28 @@ def check(state: RAGState) -> RAGState:
     state["unsupported_claims"] = claims
 
     if not state["grounded"]:
-        state["generation_attempts"] = state.get("generation_attempts", 0) + 1
+        _mark_generation_retry(state)
+    else:
+        state["unverified"] = False
+
+    decision = "grounded" if state["grounded"] else "ungrounded"
+    if state.get("unverified"):
+        decision = "ungrounded (cap exhausted)"
     return append_trace(
         state,
         "check",
-        "grounded" if state["grounded"] else "ungrounded",
-        {"unsupported_claims": len(state["unsupported_claims"])},
+        decision,
+        {
+            "unsupported_claims": len(state["unsupported_claims"]),
+            "unverified": state.get("unverified", False),
+        },
     )
+
+
+def _mark_generation_retry(state: RAGState) -> None:
+    state["generation_attempts"] = state.get("generation_attempts", 0) + 1
+    if state["generation_attempts"] >= config.AGENT_MAX_GENERATION:
+        state["unverified"] = True
 
 
 def _web_search(query: str) -> str:
@@ -281,7 +310,15 @@ def fallback(state: RAGState) -> RAGState:
             answer, suggestions = split_raw_answer(raw_answer)
             state["generation"] = answer
             state["suggestions"] = suggestions
-            state["citations"] = []
+            state["citations"] = [
+                {
+                    "chunk_id": "",
+                    "source_file": "Live Internet (DuckDuckGo Engine)",
+                    "page": "Web Search",
+                    "excerpt": web_data[:400] + "...",
+                    "score": None,
+                }
+            ]
             state["used_web_fallback"] = True
             return append_trace(state, "fallback", "web", {})
         except Exception as exc:

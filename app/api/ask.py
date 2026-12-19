@@ -156,7 +156,8 @@ async def chat_endpoint(request: ChatRequest):
             raise HTTPException(status_code=503, detail=detail)
 
         # Presentation: the API owns the suggestion instruction; pipelines
-        # return the parsed answer/suggestions in the uniform result.
+        # parse the `|||` delimiter via app.suggestions and return the
+        # structured suggestions field.
         pipeline_request = PipelineRequest(
             query=request.query,
             prompt_suffix=suggestion_suffix(request.language),

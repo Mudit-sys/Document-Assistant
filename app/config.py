@@ -55,7 +55,9 @@ RETRIEVAL_TOP_N = int(os.getenv("RETRIEVAL_TOP_N", "20"))
 RERANK_FINAL_K = int(os.getenv("RERANK_FINAL_K", "4"))
 
 # Agentic guardrails (Phase 3)
+# Retrieval passes: 1 initial attempt + up to AGENT_MAX_RETRIEVAL retries (3 total).
 AGENT_MAX_RETRIEVAL = int(os.getenv("AGENT_MAX_RETRIEVAL", "2"))
+# Generation passes: 1 initial answer + up to AGENT_MAX_GENERATION retries (2 total).
 AGENT_MAX_GENERATION = int(os.getenv("AGENT_MAX_GENERATION", "2"))
 AGENT_TOTAL_TIMEOUT_S = int(os.getenv("AGENT_TOTAL_TIMEOUT_S", "90"))
 MIN_RELEVANT_CHUNKS = int(os.getenv("MIN_RELEVANT_CHUNKS", "1"))

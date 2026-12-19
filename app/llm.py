@@ -1,7 +1,8 @@
 """Model factory.
 
-Singleton accessors for embeddings and the chat LLM. Kept behavior-compatible
-with the historical shared_resources.py so Phase 0 does not change outputs.
+Cached accessors for embeddings, chat LLMs (keyed by model + temperature), and
+the reranker. Keying by temperature matters: naive/advanced generation runs at
+0, the title/web paths use other values, and Phase 7 needs a separate judge.
 """
 
 import os
@@ -22,7 +23,7 @@ from langchain_groq import ChatGroq
 from app import config
 
 _embeddings = None
-_llm = None
+_llm_cache: dict[tuple[str, float], ChatGroq] = {}
 _reranker = None
 
 
@@ -35,16 +36,16 @@ def get_embeddings():
 
 
 def get_llm(model_name=None, temperature=0.4):
-    global _llm
-    if _llm is None:
-        model_name = model_name or config.GROQ_MODEL
-        print(f"Initializing shared LLM: {model_name}...")
-        _llm = ChatGroq(
+    model_name = model_name or config.GROQ_MODEL
+    key = (model_name, float(temperature))
+    if key not in _llm_cache:
+        print(f"Initializing shared LLM: {model_name} (temperature={temperature})...")
+        _llm_cache[key] = ChatGroq(
             temperature=temperature,
             model_name=model_name,
             request_timeout=config.AGENT_TOTAL_TIMEOUT_S,
         )
-    return _llm
+    return _llm_cache[key]
 
 
 def get_reranker():

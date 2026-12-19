@@ -131,6 +131,8 @@ def test_fallback_web_enabled_uses_search(monkeypatch):
     assert state["used_web_fallback"] is True
     assert state["generation"] == "Web answer"
     assert state["suggestions"] == ["Q1?"]
+    assert state["citations"][0]["source_file"] == "Live Internet (DuckDuckGo Engine)"
+    assert state["citations"][0]["page"] == "Web Search"
 
 
 def test_direct_smalltalk(monkeypatch):

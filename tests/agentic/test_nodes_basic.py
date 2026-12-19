@@ -2,6 +2,8 @@
 
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from app import state as app_state
 from app.pipelines.agentic import nodes
@@ -21,6 +23,37 @@ def test_analyze_routes_greeting_direct(monkeypatch):
     state = nodes.analyze({"question": "hello", "trace": []})
     assert state["route"] == "direct"
     assert state["trace"][-1]["step"] == "analyze"
+
+
+def test_analyzer_prompt_biases_toward_retrieval():
+    from app.pipelines.agentic.prompts import ANALYZER_PROMPT
+
+    assert "When unsure, choose" in ANALYZER_PROMPT
+    assert "retrieve" in ANALYZER_PROMPT
+
+
+def test_rewrite_includes_previous_query_and_grader_reasons(monkeypatch):
+    prompts = []
+
+    def fake_llm(prompt_value):
+        prompts.append(str(prompt_value))
+        return AIMessage(content='{"query": "new query"}')
+
+    monkeypatch.setattr(
+        nodes, "get_llm", lambda temperature=0: RunnableLambda(fake_llm)
+    )
+    state = nodes.rewrite(
+        {
+            "question": "q",
+            "rewritten_question": "old query",
+            "grader_reasons": ["wrong topic"],
+            "trace": [],
+        }
+    )
+
+    assert "old query" in prompts[0]
+    assert "wrong topic" in prompts[0]
+    assert state["rewritten_question"] == "new query"
 
 
 def test_analyze_counts_llm_calls(monkeypatch):

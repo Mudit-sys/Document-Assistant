@@ -191,6 +191,28 @@ def test_pipeline_returns_error_result_when_graph_build_fails(monkeypatch):
     assert "graph build failed" in result["trace"][-1]["detail"]["error"]
 
 
+def test_pipeline_usage_marks_unverified_answers(monkeypatch):
+    class FakeGraph:
+        def invoke(self, state):
+            return {
+                **state,
+                "generation": "unverified answer",
+                "unverified": True,
+                "grounded": False,
+                "generation_attempts": 2,
+                "_llm_calls": 4,
+                "trace": [],
+            }
+
+    monkeypatch.setattr(pipeline_module, "get_graph", lambda: FakeGraph())
+    result = pipeline_module.run({"query": "q"})
+
+    assert result["usage"]["unverified"] is True
+    assert result["usage"]["grounded"] is False
+    assert result["usage"]["llm_calls"] == 4
+    assert result["usage"]["retries"] == 2
+
+
 def test_pipeline_timeout_stops_subsequent_nodes(monkeypatch):
     import threading
     import time
@@ -258,6 +280,7 @@ def test_graph_ungrounded_regenerates_until_cap(monkeypatch):
 
     assert final["generation"] == "Answer2"
     assert final["generation_attempts"] == 2
+    assert final["unverified"] is True
     assert len([s for s in final["trace"] if s["step"] == "generate"]) == 2
     assert len([s for s in final["trace"] if s["step"] == "check"]) == 2
     assert "Unsupported claims to avoid" in prompts[5]

@@ -7,6 +7,9 @@ with a retry. The generator uses citation markers supplied in the context.
 ANALYZER_PROMPT = """You are a query router for a document assistant.
 Decide whether the user message needs document retrieval or can be answered
 directly as smalltalk.
+Default to "retrieve" for anything that could refer to documents. Only choose
+"direct" for clear greetings, thanks, or chit-chat with no document reference.
+When unsure, choose "retrieve".
 Return ONLY JSON: {{"route": "retrieve" | "direct", "reason": "short reason"}}
 
 User message: {question}
@@ -14,10 +17,17 @@ User message: {question}
 
 REWRITER_PROMPT = """Rewrite the user's question as a standalone search query.
 Use the chat history only to resolve references. Keep it concise.
-Return ONLY JSON: {{"query": "standalone search query"}}
+If a previous query failed, use the grader feedback to try a different
+formulation. Return ONLY JSON: {{"query": "standalone search query"}}
 
 Chat history:
 {chat_history}
+
+Previous search query (if any):
+{previous_query}
+
+Grader feedback (if any):
+{grader_reasons}
 
 Question: {question}
 """

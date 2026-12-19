@@ -24,10 +24,14 @@ def _patch_llm(monkeypatch, responses):
 def test_grade_filters_to_relevant_documents(monkeypatch):
     _patch_llm(
         monkeypatch,
-        ['{"grades": [{"index": 0, "relevant": "yes"}, {"index": 1, "relevant": "no"}]}'],
+        [
+            '{"grades": [{"index": 0, "relevant": "yes", "reason": "on topic"}, '
+            '{"index": 1, "relevant": "no", "reason": "unrelated"}]}'
+        ],
     )
     state = nodes.grade({"candidates": _docs(), "question": "q", "trace": []})
     assert [doc.metadata["chunk_id"] for doc in state["documents"]] == ["a"]
+    assert state["grader_reasons"] == ["on topic", "unrelated"]
     assert state.get("retrieval_attempts", 0) == 0
 
 

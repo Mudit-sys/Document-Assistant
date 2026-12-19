@@ -11,11 +11,17 @@ from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
 
 
 def _usage(state: dict) -> dict:
-    return {
+    usage = {
         "llm_calls": state.get("_llm_calls", 0),
         "retries": state.get("retrieval_attempts", 0)
         + state.get("generation_attempts", 0),
     }
+    if state.get("unverified"):
+        usage["unverified"] = True
+        usage["grounded"] = False
+    elif "grounded" in state:
+        usage["grounded"] = state["grounded"]
+    return usage
 
 
 def run(request: PipelineRequest) -> PipelineResult:
