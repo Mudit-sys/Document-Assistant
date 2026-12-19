@@ -5,7 +5,8 @@ import shutil
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB
+from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, DEMO_MODE
+from app.demo import demo_mode
 from app.ingestion.index import add_to_store, create_store, load_docstore
 from app.pipelines.naive import create_rag_chain
 from app.rate_limit import enforce_rate_limit
@@ -40,7 +41,7 @@ def _refresh_docstore():
     brain.bm25 = None
 
 
-@router.post("/api/upload", dependencies=[Depends(enforce_rate_limit)])
+@router.post("/api/upload", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
 async def upload_document(file: UploadFile = File(...)):
     """
     Dynamically ingests a user-uploaded PDF into the AI's mathematical brain.
@@ -124,7 +125,7 @@ async def upload_document(file: UploadFile = File(...)):
         gc.collect()  # Force memory cleanup after heavy processing
 
 
-@router.post("/api/youtube", dependencies=[Depends(enforce_rate_limit)])
+@router.post("/api/youtube", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
 async def process_youtube(link: str = Form(...)):
     brain.ensure_loaded()
     try:
@@ -162,7 +163,7 @@ async def process_youtube(link: str = Form(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/api/wipe")
+@router.post("/api/wipe", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
 async def wipe_memory():
     """Destroys FAISS memory context permanently across sessions."""
     brain.reset()
@@ -190,7 +191,7 @@ async def wipe_memory():
     return {"success": True, "message": "Memory Wiped"}
 
 
-@router.post("/api/scrape", dependencies=[Depends(enforce_rate_limit)])
+@router.post("/api/scrape", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
 async def scrape_website(link: str = Form(...)):
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(
