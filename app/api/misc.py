@@ -6,7 +6,7 @@ import time
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.config import DATASET_DIR
+from app import config
 from app.rate_limit import enforce_rate_limit
 from app.state import brain
 
@@ -29,14 +29,16 @@ async def get_metrics():
         vec_count = brain.vector_store.index.ntotal
 
     pdf_count = 0
-    if os.path.exists(DATASET_DIR):
-        pdf_count = len([f for f in os.listdir(DATASET_DIR) if f.endswith(".pdf")])
+    if os.path.exists(config.DATASET_DIR):
+        pdf_count = len(
+            [f for f in os.listdir(config.DATASET_DIR) if f.endswith(".pdf")]
+        )
 
     return {
         "uptime": uptime_seconds,
         "vectors": vec_count,
         "pdfs": pdf_count,
-        "model": "Llama 3.1"
+        "model": config.GROQ_MODEL
     }
 
 

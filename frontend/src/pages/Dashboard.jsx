@@ -82,7 +82,7 @@ const Dashboard = () => {
     uptime: 0,
     vectors: 0,
     pdfs: 0,
-    model: "Llama 3.1",
+    model: "loading...",
   });
   const [showDevPanel, setShowDevPanel] = useState(false);
 

@@ -33,7 +33,7 @@ const ChatHeader = ({
       const res = await fetch(`${API_BASE}/api/wipe`, { method: "POST" });
       if (!res.ok) {
         alert(
-          "Backend Server error: You MUST restart your Python terminal server (Ctrl+C then python server.py) to enable the Wipe feature!",
+          "Backend Server error: You MUST restart your Python terminal server (Ctrl+C then python -m app.main) to enable the Wipe feature!",
         );
         return;
       }
