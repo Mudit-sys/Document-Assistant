@@ -1,5 +1,4 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../config";
 import Sidebar from "../components/Sidebar";
 import DevPanel from "../components/DevPanel";
@@ -7,17 +6,61 @@ import ChatHeader from "../components/ChatHeader";
 import MessageList from "../components/MessageList";
 import ChatInput from "../components/ChatInput";
 import PdfViewer from "../components/PdfViewer";
-import { buildChatHistory } from "../utils/chatHistory";
+import {
+  appendMessageToSession as appendSessionMessage,
+  buildChatHistory,
+  getSessionMessages,
+  mergeSessionStores,
+} from "../utils/chatHistory";
 
-const Dashboard = ({ isAdmin }) => {
-  const navigate = useNavigate();
+const SESSIONS_KEY = "rag_guest_sessions";
+const LEGACY_SESSIONS_KEY = "rag_chat_sessions";
+
+const parseStoredSessions = (raw) => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+// T2 briefly stored guest history under LEGACY_SESSIONS_KEY. Merge both stores
+// once so returning users keep every chat, keeping guest data primary. Only
+// retire the legacy key after the merged store is safely written.
+const loadStoredSessions = () => {
+  let guestRaw = null;
+  let legacyRaw = null;
+  try {
+    guestRaw = localStorage.getItem(SESSIONS_KEY);
+    legacyRaw = localStorage.getItem(LEGACY_SESSIONS_KEY);
+  } catch {
+    return [];
+  }
+
+  const merged = mergeSessionStores(
+    parseStoredSessions(guestRaw),
+    parseStoredSessions(legacyRaw),
+  );
+
+  if (legacyRaw) {
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(merged));
+      localStorage.removeItem(LEGACY_SESSIONS_KEY);
+    } catch {
+      // Keep legacy data intact if either storage operation fails.
+    }
+  }
+
+  return merged;
+};
+
+const Dashboard = () => {
   const [sessions, setSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(1);
   const [messages, setMessages] = useState([]);
-  const [account, setAccount] = useState(null);
-  const [accountReady, setAccountReady] = useState(false);
   const [sessionsReady, setSessionsReady] = useState(false);
-  const [sessionError, setSessionError] = useState("");
 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -47,21 +90,16 @@ const Dashboard = ({ isAdmin }) => {
   const [animatedMessageIds, setAnimatedMessageIds] = useState(() => new Set());
   const activeSessionIdRef = useRef(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
 
-  useEffect(() => {
-    let isCurrent = true;
-    fetch(`${API_BASE}/api/auth/me`, { credentials: "include" })
-      .then((response) => response.json())
-      .then((data) => {
-        if (isCurrent) setAccount(data.user);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (isCurrent) setAccountReady(true);
-      });
-    return () => {
-      isCurrent = false;
-    };
+  const appendMessageToSession = useCallback((sessionId, message) => {
+    setSessions((previous) =>
+      appendSessionMessage(previous, sessionId, message),
+    );
+    if (activeSessionIdRef.current === sessionId) {
+      setMessages((previous) => [...previous, message]);
+    }
   }, []);
 
   const createSession = useCallback(
@@ -69,47 +107,21 @@ const Dashboard = ({ isAdmin }) => {
       name = "New Chat",
       greeting = "Ready! Upload a new PDF or talk to the Agent.",
     ) => {
-      const initialMessages = [{ role: "assistant", text: greeting }];
-      let session = {
+      const session = {
         id: globalThis.crypto.randomUUID(),
         name,
-        messages: initialMessages,
+        messages: [{ role: "assistant", text: greeting }],
       };
-
-      if (account) {
-        const response = await fetch(`${API_BASE}/api/chats`, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, messages: initialMessages }),
-        });
-        const data = await response.json();
-        if (!response.ok)
-          throw new Error(data.detail || "Could not create chat.");
-        session = data;
-      }
 
       setSessions((previous) => [session, ...previous]);
       setActiveSessionId(session.id);
       setMessages(session.messages);
       return session;
     },
-    [account],
+    [],
   );
 
   const deleteSession = async (sessionId) => {
-    if (account) {
-      const response = await fetch(`${API_BASE}/api/chats/${sessionId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (response.status === 401) {
-        navigate("/login?mode=login");
-        return;
-      }
-      if (!response.ok) throw new Error("Could not delete this chat.");
-    }
-
     const remainingSessions = sessions.filter(
       (session) => session.id !== sessionId,
     );
@@ -127,49 +139,18 @@ const Dashboard = ({ isAdmin }) => {
   };
 
   useEffect(() => {
-    if (!accountReady) return undefined;
     let isCurrent = true;
 
     const loadSessions = async () => {
       setSessionsReady(false);
-      setSessionError("");
-      let initialSessions;
-
-      if (account) {
-        const response = await fetch(`${API_BASE}/api/chats`, {
-          credentials: "include",
-        });
-        if (response.status === 401) {
-          navigate("/login?mode=login");
-          return;
-        }
-        const data = await response.json();
-        if (!response.ok)
-          throw new Error(data.detail || "Could not load chats.");
-        initialSessions = data.sessions;
-        const accountGreeting = `Welcome back, ${account.username}. How can I help you today?`;
-        initialSessions = initialSessions.map((session) => ({
-          ...session,
-          messages: session.messages.map((message) =>
-            message.text === "Welcome Guest. How can I help you today?"
-              ? { ...message, text: accountGreeting }
-              : message,
-          ),
-        }));
-      } else {
-        const key = isAdmin ? "rag_admin_sessions" : "rag_guest_sessions";
-        const saved = localStorage.getItem(key);
-        initialSessions = saved ? JSON.parse(saved) : [];
-      }
+      const initialSessions = loadStoredSessions();
 
       if (!isCurrent) return;
       if (!initialSessions.length) {
-        const greeting = account
-          ? `Welcome back, ${account.username}. How can I help you today?`
-          : isAdmin
-            ? "Welcome back, Admin. All systems are online."
-            : "Welcome Guest. How can I help you today?";
-        await createSession("First Chat", greeting);
+        await createSession(
+          "First Chat",
+          "Welcome Guest. How can I help you today?",
+        );
       } else {
         setSessions(initialSessions);
         setActiveSessionId(initialSessions[0].id);
@@ -178,17 +159,14 @@ const Dashboard = ({ isAdmin }) => {
       if (isCurrent) setSessionsReady(true);
     };
 
-    loadSessions().catch((error) => {
-      if (isCurrent) {
-        setSessionError(error.message || "Could not load your chats.");
-        setSessionsReady(true);
-      }
+    loadSessions().catch(() => {
+      if (isCurrent) setSessionsReady(true);
     });
 
     return () => {
       isCurrent = false;
     };
-  }, [account, accountReady, createSession, isAdmin, navigate]);
+  }, [createSession]);
 
   useEffect(() => {
     if (!sessionsReady || messages.length === 0) return;
@@ -202,30 +180,12 @@ const Dashboard = ({ isAdmin }) => {
 
   useEffect(() => {
     if (!sessionsReady || sessions.length === 0) return;
-    if (!account) {
-      const key = isAdmin ? "rag_admin_sessions" : "rag_guest_sessions";
-      localStorage.setItem(key, JSON.stringify(sessions));
-      return;
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+    } catch {
+      // Storage may be full or blocked; keep in-memory sessions working.
     }
-
-    const activeSession = sessions.find(
-      (session) => session.id === activeSessionId,
-    );
-    if (!activeSession) return;
-    fetch(`${API_BASE}/api/chats/${activeSession.id}`, {
-      method: "PUT",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: activeSession.name,
-        messages: activeSession.messages,
-      }),
-    })
-      .then((response) => {
-        if (response.status === 401) navigate("/login?mode=login");
-      })
-      .catch(() => {});
-  }, [account, activeSessionId, isAdmin, navigate, sessions, sessionsReady]);
+  }, [sessions, sessionsReady]);
 
   useEffect(() => {
     const pollMetrics = async () => {
@@ -321,9 +281,19 @@ const Dashboard = ({ isAdmin }) => {
     return match[0].replace(/[.,;!?]+$/, "");
   };
 
-  const handleSend = async (overrideText = null, historyAppend = "") => {
+  const handleSend = async (
+    overrideText = null,
+    historyAppend = "",
+    sessionId = null,
+  ) => {
     const rawText = overrideText || input.trim();
     if (!rawText) return;
+
+    const requestSessionId = sessionId || activeSessionIdRef.current;
+    const sessionMessages = getSessionMessages(
+      sessionsRef.current,
+      requestSessionId,
+    );
 
     const detectedLink = extractLinkFromText(rawText);
     if (detectedLink) {
@@ -332,7 +302,6 @@ const Dashboard = ({ isAdmin }) => {
         .replace(/\s+/g, " ")
         .trim();
 
-      const requestSessionId = activeSessionId;
       let ingestionSucceeded = false;
       setLoading(true);
       setLoadingSessionId(requestSessionId);
@@ -341,6 +310,7 @@ const Dashboard = ({ isAdmin }) => {
       try {
         const formData = new FormData();
         formData.append("link", detectedLink);
+        formData.append("chat_id", requestSessionId);
         const res = await fetch(`${API_BASE}/api/scrape`, {
           method: "POST",
           body: formData,
@@ -354,32 +324,14 @@ const Dashboard = ({ isAdmin }) => {
           role: "assistant",
           text: `✅ I ingested the website and added it to the AI brain: ${detectedLink}`,
         };
-        setSessions((prev) =>
-          prev.map((session) =>
-            session.id === requestSessionId
-              ? { ...session, messages: [...session.messages, successMessage] }
-              : session,
-          ),
-        );
-        if (activeSessionIdRef.current === requestSessionId) {
-          setMessages((prev) => [...prev, successMessage]);
-        }
+        appendMessageToSession(requestSessionId, successMessage);
       } catch (err) {
         const errorMessage = {
           id: globalThis.crypto.randomUUID(),
           role: "assistant",
           text: `⚠️ URL ingestion failed: ${err.message}`,
         };
-        setSessions((prev) =>
-          prev.map((session) =>
-            session.id === requestSessionId
-              ? { ...session, messages: [...session.messages, errorMessage] }
-              : session,
-          ),
-        );
-        if (activeSessionIdRef.current === requestSessionId) {
-          setMessages((prev) => [...prev, errorMessage]);
-        }
+        appendMessageToSession(requestSessionId, errorMessage);
       } finally {
         setLoading(false);
         setLoadingSessionId(null);
@@ -388,32 +340,24 @@ const Dashboard = ({ isAdmin }) => {
       }
 
       if (ingestionSucceeded && remainingText) {
-        return handleSend(remainingText, historyAppend);
+        return handleSend(remainingText, historyAppend, requestSessionId);
       }
       return;
     }
 
     const userMsg = rawText;
 
-    const requestSessionId = activeSessionId;
     const userMessage = {
       id: globalThis.crypto.randomUUID(),
       role: "user",
       text: userMsg,
     };
-    setMessages((prev) => [...prev, userMessage]);
-    setSessions((prev) =>
-      prev.map((session) =>
-        session.id === requestSessionId
-          ? { ...session, messages: [...session.messages, userMessage] }
-          : session,
-      ),
-    );
+    appendMessageToSession(requestSessionId, userMessage);
     if (!overrideText) setInput("");
     setLoading(true);
     setLoadingSessionId(requestSessionId);
 
-    if (messages.length === 1) {
+    if (sessionMessages.length === 1) {
       fetch(`${API_BASE}/api/title`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -436,7 +380,8 @@ const Dashboard = ({ isAdmin }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: userMsg,
-          chat_history: buildChatHistory(messages, historyAppend),
+          chat_history: buildChatHistory(sessionMessages, historyAppend),
+          chat_id: requestSessionId,
           language: targetLanguage,
           search_mode: searchMode,
           mode: mode,
@@ -464,35 +409,14 @@ const Dashboard = ({ isAdmin }) => {
         animate: true,
         animationPlayed: false,
       };
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === requestSessionId
-            ? {
-                ...session,
-                messages: [...session.messages, assistantMessage],
-              }
-            : session,
-        ),
-      );
-      if (activeSessionIdRef.current === requestSessionId) {
-        setMessages((prev) => [...prev, assistantMessage]);
-      }
+      appendMessageToSession(requestSessionId, assistantMessage);
     } catch (err) {
       const errorMessage = {
         id: globalThis.crypto.randomUUID(),
         role: "assistant",
         text: `⚠️ API Error: ${err.message}`,
       };
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === requestSessionId
-            ? { ...session, messages: [...session.messages, errorMessage] }
-            : session,
-        ),
-      );
-      if (activeSessionIdRef.current === requestSessionId) {
-        setMessages((prev) => [...prev, errorMessage]);
-      }
+      appendMessageToSession(requestSessionId, errorMessage);
     } finally {
       setLoading(false);
       setLoadingSessionId(null);
@@ -507,9 +431,6 @@ const Dashboard = ({ isAdmin }) => {
   };
 
   if (!sessionsReady) return null;
-  if (sessionError) {
-    return <main className="auth-page">{sessionError}</main>;
-  }
   if (sessions.length === 0) return null;
 
   return (
@@ -529,8 +450,6 @@ const Dashboard = ({ isAdmin }) => {
         targetLanguage={targetLanguage}
         setTargetLanguage={setTargetLanguage}
         exportLog={exportLog}
-        account={account}
-        setAccount={setAccount}
       />
 
       <DevPanel
@@ -549,7 +468,7 @@ const Dashboard = ({ isAdmin }) => {
           allowWebFallback={allowWebFallback}
           setAllowWebFallback={setAllowWebFallback}
           setUploading={setUploading}
-          setMessages={setMessages}
+          appendMessage={appendMessageToSession}
           setLoading={setLoading}
           setLoadingSessionId={setLoadingSessionId}
           activeSessionId={activeSessionId}
@@ -559,9 +478,7 @@ const Dashboard = ({ isAdmin }) => {
           setIsPdfOpen={setIsPdfOpen}
           setSessions={setSessions}
           setSelectedPdfUrl={setSelectedPdfUrl}
-          isAdmin={isAdmin}
           createSession={createSession}
-          account={account}
         />
 
         <MessageList
@@ -588,7 +505,8 @@ const Dashboard = ({ isAdmin }) => {
           loading={loading}
           uploading={uploading}
           setUploading={setUploading}
-          setMessages={setMessages}
+          appendMessage={appendMessageToSession}
+          chatId={activeSessionId}
           setSelectedPdfUrl={setSelectedPdfUrl}
         />
       </main>

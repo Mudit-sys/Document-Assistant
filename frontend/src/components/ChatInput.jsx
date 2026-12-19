@@ -13,7 +13,8 @@ const ChatInput = ({
   loading,
   uploading,
   setUploading,
-  setMessages,
+  appendMessage,
+  chatId,
   setSelectedPdfUrl,
 }) => {
   const fileInputRef = useRef(null);
@@ -48,6 +49,7 @@ const ChatInput = ({
   };
 
   const handleSubmit = async () => {
+    const uploadChatId = chatId;
     if (!attachedFile) {
       handleSend(input);
       return;
@@ -59,16 +61,14 @@ const ChatInput = ({
     let uploadSucceeded = false;
 
     setUploading(true);
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "assistant",
-        text: `⏳ Analyzing '${file.name}' into vector space...`,
-      },
-    ]);
+    appendMessage(uploadChatId, {
+      role: "assistant",
+      text: `⏳ Analyzing '${file.name}' into vector space...`,
+    });
 
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("chat_id", uploadChatId);
 
     try {
       const res = await fetch(`${API_BASE}/api/upload`, {
@@ -79,33 +79,30 @@ const ChatInput = ({
       if (!res.ok) throw new Error(data.detail || "Upload failed");
 
       summaryForHistory = `assistant: ${data.summary}\n`;
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: `✅ **Success!** I have ingested *${file.name}*.
+      appendMessage(uploadChatId, {
+        role: "assistant",
+        text: `✅ **Success!** I have ingested *${file.name}*.
 
 **🤖 Executive Summary:**
 ${data.summary}
 
 What questions do you have?`,
-          pdfButton: true,
-        },
-      ]);
+        pdfButton: true,
+      });
       setAttachedFile(null);
       setInput("");
       uploadSucceeded = true;
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: `⚠️ Error: ${err.message}` },
-      ]);
+      appendMessage(uploadChatId, {
+        role: "assistant",
+        text: `⚠️ Error: ${err.message}`,
+      });
     } finally {
       setUploading(false);
     }
 
     if (uploadSucceeded && question)
-      await handleSend(question, summaryForHistory);
+      await handleSend(question, summaryForHistory, uploadChatId);
   };
 
   const handleComposerKeyDown = (e) => {

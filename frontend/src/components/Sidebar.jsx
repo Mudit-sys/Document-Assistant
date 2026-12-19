@@ -1,6 +1,4 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { API_BASE } from "../config";
 
 const Sidebar = ({
   sessions,
@@ -14,23 +12,8 @@ const Sidebar = ({
   targetLanguage,
   setTargetLanguage,
   exportLog,
-  account,
-  setAccount,
 }) => {
-  const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
-
-  const logOut = async () => {
-    try {
-      await fetch(`${API_BASE}/api/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
-    } finally {
-      setAccount(null);
-      navigate("/login?mode=login");
-    }
-  };
 
   return (
     <aside className="chat-history-sidebar glass-panel">
@@ -142,20 +125,6 @@ const Sidebar = ({
             </button>
           </div>
         )}
-
-        <div className="sidebar-account">
-          <p>👤 {account ? account.username : "Guest User"}</p>
-          {account ? (
-            <button className="sidebar-account-logout" onClick={logOut}>
-              Log out
-            </button>
-          ) : (
-            <div className="sidebar-account-actions">
-              <Link to="/login?mode=login">Log in</Link>
-              <Link to="/login?mode=signup">Sign up</Link>
-            </div>
-          )}
-        </div>
 
         <p style={{ textAlign: "center" }}>Powered by FAISS RAG</p>
       </div>

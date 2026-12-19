@@ -1,5 +1,6 @@
 import React from "react";
 import { API_BASE } from "../config";
+import { clearStoredSessions } from "../utils/chatHistory";
 
 const ChatHeader = ({
   searchMode,
@@ -9,7 +10,7 @@ const ChatHeader = ({
   allowWebFallback,
   setAllowWebFallback,
   setUploading,
-  setMessages,
+  appendMessage,
   setLoading,
   setLoadingSessionId,
   activeSessionId,
@@ -19,32 +20,30 @@ const ChatHeader = ({
   setIsPdfOpen,
   setSessions,
   setSelectedPdfUrl,
-  isAdmin,
   createSession,
-  account,
 }) => {
   const resetDashboard = async () => {
     if (
       !window.confirm(
-        "WARNING: This destroys the AI FAISS Math engine and deletes all cached Chat Sessions completely. Continue?",
+        "WARNING: This deletes all indexed documents (including the bundled research corpus) and all local chats. Continue?",
       )
     )
       return;
     try {
       const res = await fetch(`${API_BASE}/api/wipe`, { method: "POST" });
-      if (!res.ok)
+      if (!res.ok) {
         alert(
           "Backend Server error: You MUST restart your Python terminal server (Ctrl+C then python server.py) to enable the Wipe feature!",
         );
+        return;
+      }
     } catch {
       alert("Network Error: Make sure your Python backend server is running.");
+      return;
     }
 
-    if (!account) {
-      const key = isAdmin ? "rag_admin_sessions" : "rag_guest_sessions";
-      localStorage.removeItem(key);
-      setSessions([]);
-    }
+    clearStoredSessions(localStorage);
+    setSessions([]);
     try {
       await createSession("New Session", "Memory Professionally wiped! Ready.");
     } catch (error) {
@@ -55,23 +54,22 @@ const ChatHeader = ({
   };
 
   const ingestYouTube = async () => {
+    const targetChatId = activeSessionId;
     const link = prompt(
       "Enter a standard YouTube URL (e.g. https://www.youtube.com/watch?v=...) to ingest its transcript into the AI FAISS Brain:",
     );
     if (!link) return;
 
     setUploading(true);
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "assistant",
-        text: `⏳ Scraping mathematical transcript from YouTube Video and generating vector clusters...`,
-      },
-    ]);
+    appendMessage(targetChatId, {
+      role: "assistant",
+      text: `⏳ Scraping mathematical transcript from YouTube Video and generating vector clusters...`,
+    });
 
     try {
       const formData = new FormData();
       formData.append("link", link);
+      formData.append("chat_id", targetChatId);
       const res = await fetch(`${API_BASE}/api/youtube`, {
         method: "POST",
         body: formData,
@@ -79,41 +77,33 @@ const ChatHeader = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail);
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: `✅ Successfully multi-mapped YouTube Video into FAISS Vector Space! You can now cross-reference it with the PDFs.`,
-        },
-      ]);
+      appendMessage(targetChatId, {
+        role: "assistant",
+        text: `✅ Successfully multi-mapped YouTube Video into FAISS Vector Space! You can now cross-reference it with the PDFs.`,
+      });
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: `⚠️ Error during YouTube Ingestion: ${err.message}`,
-        },
-      ]);
+      appendMessage(targetChatId, {
+        role: "assistant",
+        text: `⚠️ Error during YouTube Ingestion: ${err.message}`,
+      });
     } finally {
       setUploading(false);
     }
   };
 
   const handleImageUpload = async (e) => {
+    const targetChatId = activeSessionId;
     const file = e.target.files[0];
     if (!file) return;
 
     const imgUrl = URL.createObjectURL(file);
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "user",
-        text: "Please analyze this complex chart/diagram in extreme detail.",
-        image: imgUrl,
-      },
-    ]);
+    appendMessage(targetChatId, {
+      role: "user",
+      text: "Please analyze this complex chart/diagram in extreme detail.",
+      image: imgUrl,
+    });
     setLoading(true);
-    setLoadingSessionId(activeSessionId);
+    setLoadingSessionId(targetChatId);
 
     const formData = new FormData();
     formData.append("image", file);
@@ -125,18 +115,15 @@ const ChatHeader = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Vision inference failed.");
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: `👁️ **Vision Protocol Analysis:**\n\n${data.answer}`,
-        },
-      ]);
+      appendMessage(targetChatId, {
+        role: "assistant",
+        text: `👁️ **Vision Protocol Analysis:**\n\n${data.answer}`,
+      });
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: `⚠️ Vision Error: ${err.message}` },
-      ]);
+      appendMessage(targetChatId, {
+        role: "assistant",
+        text: `⚠️ Vision Error: ${err.message}`,
+      });
     } finally {
       setLoading(false);
       setLoadingSessionId(null);
