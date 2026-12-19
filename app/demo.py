@@ -10,7 +10,7 @@ from app import config
 
 def demo_mode(request: Request) -> None:
     """FastAPI dependency that raises 403 when DEMO_MODE is true.
-    
+
     Apply this to endpoints that should be read-only in demo environments.
     """
     if config.DEMO_MODE:

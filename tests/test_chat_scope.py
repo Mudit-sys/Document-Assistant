@@ -83,30 +83,30 @@ def test_normalize_chat_id():
 def test_normalize_optional_chat_id():
     """Test normalize_optional_chat_id behavior."""
     from app.retrieval.scope import normalize_optional_chat_id
-    
+
     # None stays None
     assert normalize_optional_chat_id(None) is None
-    
+
     # Empty string -> ValueError (string must be non-blank)
     with pytest.raises(ValueError, match="must be non-blank"):
         normalize_optional_chat_id("")
-    
+
     # Whitespace-only -> ValueError (string must be non-blank)
     with pytest.raises(ValueError, match="must be non-blank"):
         normalize_optional_chat_id("   ")
-    
+
     # Valid string -> normalized
     assert normalize_optional_chat_id(" chatA ") == "chatA"
     assert normalize_optional_chat_id("chatB") == "chatB"
-    
+
     # Reserved __legacy__ -> ValueError
     with pytest.raises(ValueError, match="reserved"):
         normalize_optional_chat_id("__legacy__")
-    
+
     # Whitespace inside -> ValueError
     with pytest.raises(ValueError, match="must not contain whitespace"):
         normalize_optional_chat_id("chat A")
-    
+
     # Invalid type -> ValueError
     with pytest.raises(ValueError, match="must be a non-blank string"):
         normalize_optional_chat_id(123)
@@ -426,10 +426,10 @@ def test_legacy_migration_relative_corpus_path_is_resolved_safely(tmp_path):
 def test_legacy_migration_requires_existing_pdf_file(tmp_path):
     """Test that _is_bundled_corpus_record requires existing regular PDF files."""
     from app.ingestion.index import _is_bundled_corpus_record
-    
+
     corpus_dir = tmp_path / "research-papers"
     corpus_dir.mkdir()
-    
+
     # Test 1: Existing PDF file -> True
     pdf_file = corpus_dir / "paper1.pdf"
     pdf_file.write_bytes(b"%PDF fake pdf")
@@ -439,10 +439,10 @@ def test_legacy_migration_requires_existing_pdf_file(tmp_path):
         "file_path": str(pdf_file),
         "page": 1,
     }
-    
+
     with patch("app.config.CORPUS_DIR", str(corpus_dir)):
         assert _is_bundled_corpus_record(metadata) is True
-    
+
     # Test 2: Missing file with PDF extension -> False
     missing_file = corpus_dir / "missing.pdf"
     metadata_missing = {
@@ -451,10 +451,10 @@ def test_legacy_migration_requires_existing_pdf_file(tmp_path):
         "file_path": str(missing_file),
         "page": 1,
     }
-    
+
     with patch("app.config.CORPUS_DIR", str(corpus_dir)):
         assert _is_bundled_corpus_record(metadata_missing) is False
-    
+
     # Test 3: Non-PDF file (e.g., .txt) -> False
     txt_file = corpus_dir / "document.txt"
     txt_file.write_bytes(b"text document")
@@ -464,10 +464,10 @@ def test_legacy_migration_requires_existing_pdf_file(tmp_path):
         "file_path": str(txt_file),
         "page": 1,
     }
-    
+
     with patch("app.config.CORPUS_DIR", str(corpus_dir)):
         assert _is_bundled_corpus_record(metadata_txt) is False
-    
+
     # Test 5: PDF with uppercase extension -> True (case-insensitive check)
     pdf_upper = corpus_dir / "paper2.PDF"
     pdf_upper.write_bytes(b"%PDF fake pdf")
@@ -477,10 +477,10 @@ def test_legacy_migration_requires_existing_pdf_file(tmp_path):
         "file_path": str(pdf_upper),
         "page": 1,
     }
-    
+
     with patch("app.config.CORPUS_DIR", str(corpus_dir)):
         assert _is_bundled_corpus_record(metadata_upper) is True
-    
+
     # Test 6: PDF with mixed case extension -> True (case-insensitive check)
     pdf_mixed = corpus_dir / "paper3.PdF"
     pdf_mixed.write_bytes(b"%PDF fake pdf")
@@ -490,7 +490,7 @@ def test_legacy_migration_requires_existing_pdf_file(tmp_path):
         "file_path": str(pdf_mixed),
         "page": 1,
     }
-    
+
     with patch("app.config.CORPUS_DIR", str(corpus_dir)):
         assert _is_bundled_corpus_record(metadata_mixed) is True
     """If backup creation fails, chunks.jsonl must remain unchanged."""
@@ -962,7 +962,7 @@ def test_pipeline_normalizes_chat_id():
     app_state.brain.reset()
     app_state.brain.rag_chain = brain_chain
     app_state.brain.vector_store = MagicMock()
-    
+
     try:
         with patch(
             "app.pipelines.naive.create_rag_chain", return_value=scoped_chain
@@ -971,27 +971,27 @@ def test_pipeline_normalizes_chat_id():
             result = naive.run({"query": "q", "chat_id": " chatA "})
             create.assert_called_once_with(app_state.brain.vector_store, "chatA")
             assert result["answer"] == "scoped"
-            
+
             # Reset mock
             create.reset_mock()
-            
+
             # Test 2: chat_id None should result in None (global-only)
             result = naive.run({"query": "q", "chat_id": None})
             create.assert_called_once_with(app_state.brain.vector_store, None)
             assert result["answer"] == "scoped"
-            
+
             # Reset mock
             create.reset_mock()
-            
+
             # Test 3: Empty string chat_id should become None (global-only via validation)
             # Note: normalize_optional_chat_id("") raises ValueError
             with pytest.raises(ValueError, match="must be non-blank"):
                 naive.run({"query": "q", "chat_id": ""})
-            
+
             # Test 4: __legacy__ should raise ValueError
             with pytest.raises(ValueError, match="reserved"):
                 naive.run({"query": "q", "chat_id": "__legacy__"})
-                
+
     finally:
         app_state.brain.reset()
 

@@ -58,7 +58,7 @@ class PipelineResult(TypedDict):
     "prompt_tokens": 512,
     "completion_tokens": 47,
     "total_tokens": 559,
-    
+
     # Required nested context breakdown
     "context": {
       "system_prompt": 512,      # Estimated system prompt tokens
@@ -75,7 +75,7 @@ class PipelineResult(TypedDict):
 
 **Token usage collection**: Generate breakdown from pipeline components:
 ```python
-# Construct context breakdown 
+# Construct context breakdown
 context_usage = {
     "system_prompt": estimate_system_tokens(),  # Based on template + model
     "history": estimate_chat_history_tokens(chat_history),

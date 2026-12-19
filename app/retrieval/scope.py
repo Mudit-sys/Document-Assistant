@@ -42,7 +42,7 @@ def normalize_chat_id(chat_id: str) -> str:
 
 def normalize_optional_chat_id(chat_id: str | None) -> str | None:
     """Normalize an optional chat_id: None stays None, otherwise normalize.
-    
+
     Returns None if chat_id is None, otherwise returns normalize_chat_id(chat_id).
     Invalid chat_id raises ValueError.
     """
