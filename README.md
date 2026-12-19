@@ -1,84 +1,101 @@
-# Enterprise GenAI Research Assistant (Multi-Modal RAG Platform)
+# Personal RAG Research Assistant
 
-## Project Overview
+Personal local RAG research assistant. No accounts, no sign-in, no server-side chat storage. Chats are saved in browser `localStorage` under `rag_guest_sessions`. This is not a production multi-user service.
 
-This repository contains a production-grade, advanced **GenAI Research Assistant** built for complex academic literature review and multi-modal analysis. Moving far beyond standard text-based retrieval, this system leverages a fully custom **Retrieval-Augmented Generation (RAG)** architecture with integrated audio, visual, and autonomous agent capabilities.
+It is a small FastAPI + React application for asking questions over a bundled research-paper corpus plus your own PDFs, web pages, and YouTube transcripts. FAISS provides local vector search, BM25 is used for keyword retrieval in advanced and agentic modes, and Groq provides LLM generation. Answers can still be wrong, incomplete, or ungrounded in the retrieved context; the agentic groundedness check is a mitigation, not a guarantee.
 
-The platform is meticulously engineered to prevent LLM hallucinations by grounding every answer in verified data, making it a critical tool for researchers, scientists, and academics.
+## Features
 
-## Breakthrough Features
-
-We have completely overhauled the standard RAG pipeline to introduce state-of-the-art enterprise features:
-
-- Voice Dictation: Optional microphone input for composing chat messages, with per-message text-to-speech playback.
-- LLaVA Vision Protocol: Integrated with `llama-3.2-11b-vision` to ingest and mathematically analyze screenshots of complex academic charts, graphs, and diagrams.
-- Explicit Web-Search Agent: A toggleable fallback agent mode that physically bypasses the FAISS memory banks to perform live, real-time internet queries via `duckduckgo-search`.
-- YouTube & Web Scraper Ingestion: Dynamically rip and inject mathematical YouTube transcripts (`youtube-transcript-api`) or HTML website structures (`BeautifulSoup`) straight into the vector space.
-- Role-Based Access Control (RBAC): Strict security tiering separating Admin (Write/Wipe Access) and Guest (Read/Chat) roles, mapped to fully decoupled LocalStorage session states.
-- Universal Theme Engine: A stunning React UI powered by raw CSS variables supporting **OLED Dark**, **Glassmorphism**, and **Clinical White** environments.
-- Auto-Titling Llama-3 Engine: A background pipeline automatically parses your first query to dynamically title your chat threads.
+- **Three RAG modes:** naive dense retrieval, advanced hybrid retrieval with reranking, and a bounded LangGraph agentic workflow.
+- **Per-chat document scoping:** private uploads, scrapes, and YouTube transcripts are tagged with the browser chat ID and retrieved only in that chat. The bundled `research-papers/` corpus is shared across chats.
+- **Local guest history:** chat threads and messages live in browser `localStorage` under `rag_guest_sessions`. Nothing is stored in a server-side chat database.
+- **Citations, trace, and usage:** chat responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
+- **Explicit web search mode:** a separate DuckDuckGo-backed mode that answers from live web results. It is not RAG over the document corpus.
+- **Voice dictation and chart analysis:** optional browser speech input and Groq vision analysis for uploaded chart/diagram images.
+- **Optional production-safety limits:** upload-size, query/history length, optional per-IP rate limiting, and a demo mode that disables mutating endpoints.
 
 ## Architecture & Tech Stack
 
-**Backend (API & AI Inference):**
+**Backend:**
 
-- **FastAPI:** High-performance async Python backend serving JSON-RPC endpoints.
-- **LangChain (Core & Text Splitters):** Orchestration layer for RAG pipelines.
-- **FAISS (Facebook AI Similarity Search):** Local vector database for instantaneous sub-millisecond semantic retrieval.
-- **HuggingFace Embeddings:** Utilizing `sentence-transformers/all-MiniLM-L6-v2` for dense vector space mapping.
-- **Groq LPU Engine:** Running Meta's `llama-3.1-8b-instant` and `llama-3.2-11b-vision-preview` models at 800+ tokens/second.
+- **FastAPI:** serves JSON HTTP endpoints and multipart upload endpoints.
+- **LangChain / LangGraph:** prompt chains and the bounded agentic workflow.
+- **FastEmbed:** local embeddings using `BAAI/bge-small-en-v1.5`.
+- **FAISS:** local vector index.
+- **BM25 (`rank_bm25`):** sparse keyword retrieval over the JSONL docstore.
+- **Cross-encoder reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2` via `sentence-transformers`.
+- **Groq (`langchain-groq`):** chat generation; default model `openai/gpt-oss-20b`.
 
-**Frontend (Client UI):**
+**Frontend:**
 
-- **React + Vite:** Lightning-fast, HMR-enabled client ecosystem.
-- **Custom Vanilla CSS:** No Tailwind—just highly optimized, hardware-accelerated CSS animations and grid layouts.
+- **React + Vite**
+- **Custom CSS**
+- **Browser `localStorage`** for chat history
 
 ## Setup & Execution
 
-### 1. Initialize the Python Backend
+Requires Python 3.11+ and Node.js (for the frontend).
 
-The backend manages the heavy AI compute, memory indexing, and web agent routing.
+### 1. Initialize the Python backend
 
 ```bash
-# Set your API key and (optionally) a Groq model available to your account
+# Required: your Groq API key
 export GROQ_API_KEY="your-groq-key"
+
+# Optional: override the default chat model
 export GROQ_MODEL="openai/gpt-oss-20b"
 
-# Install dependencies
-pip install fastapi uvicorn langchain langchain_core langchain_huggingface langchain_text_splitters faiss-cpu sentence-transformers groq langchain-groq youtube-transcript-api duckduckgo-search beautifulsoup4 python-multipart
+# Install all backend dependencies (includes langgraph, rank_bm25, fastembed, etc.)
+pip install -r requirements.txt
 
-# Boot the API server
+# Start the API server on port 8080
 python -m app.main
 ```
 
-### 2. Rebuild the bundled research-paper index
+On Windows PowerShell, set environment variables with `$env:GROQ_API_KEY="..."` instead of `export`. You can also put them in a local `.env` file; the backend loads it with `python-dotenv`.
 
-The repo ships a FAISS index and a chunk docstore in `faiss_index/`. Rebuild them from the PDFs in `research-papers/` whenever the corpus or chunking changes:
+### 2. Rebuild the bundled research-paper index (optional)
+
+The repo ships a FAISS index and a chunk docstore in `faiss_index/`. Rebuild them from the PDFs in `research-papers/` (the `CORPUS_DIR` path in `app/config.py`) whenever the corpus or chunking changes:
 
 ```bash
 python scripts/ingest_corpus.py
 # optional: --corpus path --db-path faiss_index --chunk-size 1000 --chunk-overlap 200
 ```
 
-This writes `faiss_index/index.faiss`, `index.pkl`, and `chunks.jsonl`. Each chunk gets a deterministic `chunk_id`, `source_file`, `page`, `ordinal`, and `content_hash`, so citation IDs stay stable across rebuilds.
+This writes `faiss_index/index.faiss`, `index.pkl`, and `chunks.jsonl`. Each chunk gets a deterministic `chunk_id`, `source_file`, `page`, `ordinal`, and `content_hash`, so citation IDs stay stable across rebuilds. Bundled corpus chunks are global (`chat_id` absent/empty); private chunks are scoped as described below.
 
-### 3. Query modes
+### 3. Launch the React GUI
 
-`POST /api/chat` accepts `mode`:
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-- `naive` (default): dense FAISS top-3 retrieval.
-- `advanced`: BM25 + dense candidates fused with reciprocal rank fusion, then reranked by `cross-encoder/ms-marco-MiniLM-L-6-v2` (top 20 → top 4).
-- `agentic`: a LangGraph state machine that routes greetings, rewrites queries, grades retrieval relevance, generates with citations, checks groundedness, and retries within hard caps. Set `allow_web_fallback: false` to return an honest "not found" instead of searching the web.
+Open `http://localhost:5173`. The frontend talks to the backend at `http://localhost:8080` by default; override it with `VITE_API_URL`. The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default (`FRONTEND_ORIGINS`).
+
+## Query Modes
+
+`POST /api/chat` accepts `mode` and `search_mode`.
+
+- **`naive` (default):** dense FAISS retrieval of the top 3 chunks, then one LLM generation call. No BM25 and no reranker.
+- **`advanced`:** dense FAISS top 20 + BM25 top 20 candidates, reciprocal-rank fusion (RRF), then cross-encoder reranking to the top 4 (`RETRIEVAL_TOP_N=20`, `RERANK_FINAL_K=4`). The prompt asks for inline `[C1]`-style markers; returned `citations` are parsed from markers actually used by the answer (with a fallback to the retrieved set when no markers are parsed).
+- **`agentic`:** a LangGraph state machine that routes small talk to a direct answer, rewrites queries, retrieves with the advanced hybrid pipeline, grades relevance, generates, runs an LLM groundedness check, and can retry or fall back to web search. It is bounded: defaults are up to 3 retrieval passes (1 initial + 2 retries), 2 generation passes (1 initial + 1 retry), and `AGENT_TOTAL_TIMEOUT_S=90`. `allow_web_fallback: false` returns an honest "not found" instead of searching the web.
+
+`search_mode: "web"` is a separate explicit web-search mode. It bypasses the document corpus and answers from live DuckDuckGo results; it is not RAG over ingested documents and does not produce document citations. Web results can be wrong, truncated, rate-limited, or unavailable.
+
+Example:
 
 ```bash
 curl -X POST http://localhost:8080/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"query": "What is retrieval-augmented generation?", "mode": "agentic"}'
+  -d '{"query": "What is retrieval-augmented generation?", "mode": "agentic", "chat_id": "chat-1"}'
 ```
 
-Advanced mode adds `rank_bm25` (see `requirements.txt`). The reranker is downloaded on first use; `python pre_download.py` pre-fetches it for Docker builds. `POST /api/chat` responses include `citations`, `trace`, `latency_ms`, and `usage` alongside `answer`, `sources`, and `suggestions`.
+Request body fields include `query`, `chat_history`, `language`, `search_mode` (`"pdf"` or `"web"`), `mode` (`"naive"`, `"advanced"`, or `"agentic"`), `allow_web_fallback`, and `chat_id` (required, trimmed, and non-blank for `search_mode: "pdf"`; the reserved value `__legacy__` is rejected). Responses include `answer`, `sources`, `citations`, `suggestions`, `trace`, `latency_ms`, `usage`, and the resolved `mode`. `usage` includes `llm_calls` and `retries`; agentic responses may also include `grounded`, `unverified`, and `fallback_used`.
 
-Agentic guardrails: up to 3 retrieval passes (1 initial + 2 retries), up to 2 generation passes (1 initial + 1 retry), `AGENT_TOTAL_TIMEOUT_S=90`, and structured JSON parsing with one retry. The `trace` field shows each node's decision.
+Agentic guardrails: structured JSON parsing retries once for router/rewriter/grader/checker nodes. The groundedness check is an LLM-as-judge heuristic; a `grounded: true` result does not prove factual correctness, and an unverified answer can still be returned with a warning when retries are exhausted.
 
 ```mermaid
 flowchart LR
@@ -95,23 +112,56 @@ flowchart LR
   C -->|retries exhausted| E
 ```
 
-### 4. Launch the React GUI
+## Per-Chat Document Scoping
 
-The frontend handles the Typewriter streaming, Voice Synthesizer, and RBAC authentication.
+- Private uploads (`POST /api/upload`), website scrapes (`POST /api/scrape`), and YouTube transcripts (`POST /api/youtube`) require a non-empty `chat_id`. The API trims surrounding whitespace, rejects blank/whitespace-only values, and uses the same normalized value for ingestion and retrieval.
+- A chat retrieves only global chunks (`chat_id` empty/`null`, such as the bundled `research-papers/` corpus) plus chunks whose normalized `chat_id` exactly matches the requesting chat. `__legacy__` is a reserved chat ID: the API rejects it as a request ID and retrieval always hides chunks carrying it.
+- The same file uploaded in two different chats is stored as two distinct scoped chunk sets; uploads in one chat are not visible from another.
+- Legacy chunks without a `chat_id` are not treated as global. On load, a record is marked global only when its original `source`/`file_path` resolves inside the bundled `research-papers` corpus directory and its filename matches a bundled PDF. Same-named private uploads, records without usable source/path information, and otherwise ambiguous records are quarantined under `chat_id="__legacy__"` and are not retrieved by normal chats. A pre-migration backup is written next to the docstore as `faiss_index/chunks.jsonl.pre-scope.bak`.
+- Deleting a chat removes only its local browser history. Its previously ingested private chunks remain as orphaned chunks hidden from other chats until you use **Wipe All**.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Persistence, Breaking Change, and Legacy Auth Data
 
-Navigate to `http://localhost:5173`. Use **Log in** or **Sign up** in the sidebar to access an account, or continue as a guest. Accounts currently identify the user but do not provide separate chat storage or restrict the existing API endpoints.
+Chat history is guest-only and stored in the browser under `rag_guest_sessions` (the UI also merges the older temporary `rag_chat_sessions` key into it when present). There is no server-side account, session, or chat storage.
 
-### Account Storage and Deployment
+The account system was removed. The old `/api/auth/*` and `/api/chats*` endpoints no longer exist (they return 404). If you used accounts, this is a breaking change: server-side saved chats are no longer reachable through the app, and old account flows will not work. Guest browser history is unaffected.
 
-Sign-up stores usernames and scrypt password hashes in the SQLite database at `auth.sqlite3`. Signed-in chat sessions are stored in the same database and every chat read/update/delete is scoped to its owner; guest chat history stays in the browser. The database file is excluded from Git. On a hosted deployment, set `AUTH_DB_PATH` to a file on a persistent disk so accounts and chats survive redeploys.
+For backup safety, an existing `auth.sqlite3` file is deliberately left untouched and is not read, migrated, or deleted by the app. Its `.gitignore`/`.dockerignore` entries are kept as legacy safety entries so the file is not committed or baked into Docker images. Back it up or remove it manually if you no longer need it.
 
-The default frontend origins are `http://localhost:5173` and `http://127.0.0.1:5173`. Set `FRONTEND_ORIGINS` to a comma-separated allowlist for production. HTTPS deployments should set `AUTH_COOKIE_SECURE=true`. If the frontend and API are on different sites, also set `AUTH_COOKIE_SAMESITE=none`; this requires HTTPS and secure cookies.
+## Wipe All
+
+`POST /api/wipe` is destructive. It resets in-memory state and deletes the persisted index directory (including the bundled `research-papers/` index, all private uploads/scrapes/YouTube chunks, and any orphaned chunks) plus the temporary `dataset/` upload directory. The UI also clears the local chat list and recreates a fresh chat only after the backend wipe succeeds. If the backend request fails, local chats are left in place.
+
+## Configuration
+
+All settings are read once by `app/config.py` at process start. Rate limiting is **off** unless `RATE_LIMIT_ENABLED=true`. `DEMO_MODE=true` makes mutating endpoints return `403` (upload, scrape, YouTube, wipe); `/api/scrape` only accepts absolute `http://` or `https://` URLs with a hostname.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | required | Chat generation, grading, groundedness checks, summaries, titles, vision, and scrape guard |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq chat model name |
+| `FRONTEND_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS allowlist |
+| `RATE_LIMIT_ENABLED` | `false` | Enable per-IP token-bucket rate limiting (`true`, `1`, `yes`, `on`) |
+| `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP bucket capacity/refill rate when rate limiting is enabled |
+| `RATE_LIMIT_MAX_KEYS` | `10000` | Maximum tracked client IPs before eviction |
+| `RATE_LIMIT_IDLE_TTL_S` | `600` | Idle seconds before a client bucket is evicted |
+| `DEMO_MODE` | `false` | Return `403` for upload, scrape, YouTube, and wipe endpoints |
+| `MAX_UPLOAD_MB` | `25` | Maximum PDF upload size (multipart framing adds a 1 MiB allowance to the body limit) |
+| `MAX_QUERY_CHARS` | `4000` | Maximum chat query length |
+| `MAX_CHAT_HISTORY_CHARS` | `50000` | Maximum chat history length (UI sends the most recent messages within this budget) |
+| `RETRIEVAL_TOP_N` | `20` | Dense/BM25 candidate count and fused candidate cap |
+| `RERANK_FINAL_K` | `4` | Final cross-encoder document count |
+| `AGENT_MAX_RETRIEVAL` | `2` | Retrieval retries after the initial pass (3 total by default) |
+| `AGENT_MAX_GENERATION` | `2` | Total generation/check passes before returning an unverified answer |
+| `AGENT_TOTAL_TIMEOUT_S` | `90` | Cooperative agent timeout (also used as Groq request timeout) |
+| `MIN_RELEVANT_CHUNKS` | `1` | Relevant chunks required after grading to proceed to generation |
+| `RENDER` | unset | Skips PDF auto-summary to save memory on Render |
+| `LOG_LEVEL` | `INFO` | Python logging level |
+| `VITE_API_URL` | `http://localhost:8080` | Frontend API base URL (build-time Vite variable) |
+
+`CORPUS_DIR` is a fixed config constant in `app/config.py` pointing at `<repo>/research-papers`; it is not an environment variable. Embedding model `BAAI/bge-small-en-v1.5` and reranker model `cross-encoder/ms-marco-MiniLM-L-6-v2` are also fixed in config.
+
+**Rate limiting details (only when enabled):** when `RATE_LIMIT_ENABLED=true`, the backend enforces a shared per-IP in-memory token bucket across chat, upload, scrape, YouTube, vision, and title requests. The limiter is process-local, so multi-worker deployments would not share buckets. Behind a reverse proxy, `request.client.host` is the proxy's address unless the proxy is trusted. Set Uvicorn's `--proxy-headers --forwarded-allow-ips <proxy-ip>` (or the `FORWARDED_ALLOW_IPS` environment variable) only for the exact proxy addresses that can reach the app; never trust `X-Forwarded-For` from arbitrary clients.
 
 ## Docker and Hugging Face Spaces
 
@@ -122,32 +172,13 @@ docker build -t agentic-rag .
 docker run -p 8080:8080 --env-file .env agentic-rag
 ```
 
-The image pre-downloads the embedding model and reranker at build time, then serves `app.main:app` on port 8080. For Hugging Face Spaces, create a **Docker** Space and push this repository; set the secrets/environment variables below in the Space settings. The Space must expose port 8080 (set `app_port: 8080` in the Space README metadata if the default 7860 is used).
+The image uses Python 3.11, installs `requirements.txt`, pre-downloads the embedding model and reranker at build time (`python pre_download.py`), and serves `app.main:app` on port 8080. It contains the API only; run the React frontend separately with `npm run dev` (or your own static build).
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `GROQ_API_KEY` | required | Chat generation, grading, and groundedness checks |
-| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq model name |
-| `AUTH_DB_PATH` | `auth.sqlite3` | Use a path on a persistent disk for accounts/chats |
-| `FRONTEND_ORIGINS` | localhost:5173 | Comma-separated allowed browser origins |
-| `AUTH_COOKIE_SECURE` | `false` | Set `true` on HTTPS deployments |
-| `AUTH_COOKIE_SAMESITE` | `lax` | Use `none` (with secure cookies) for cross-site frontend/API |
-| `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP limit for LLM/ingestion endpoints |
-| `RATE_LIMIT_MAX_KEYS` | `10000` | Maximum tracked client IPs before eviction |
-| `RATE_LIMIT_IDLE_TTL_S` | `600` | Idle seconds before a client bucket is evicted |
-| `MAX_UPLOAD_MB` | `25` | Maximum PDF upload size |
-| `MAX_QUERY_CHARS` | `4000` | Maximum chat query length |
-| `MAX_CHAT_HISTORY_CHARS` | `50000` | Maximum chat history length (the UI keeps the most recent messages within this budget) |
-| `AGENT_MAX_RETRIEVAL` | `2` | Retries after the initial retrieval (3 total) |
-| `AGENT_MAX_GENERATION` | `2` | Retries after the initial generation (2 total) |
-| `AGENT_TOTAL_TIMEOUT_S` | `90` | Cooperative agent timeout |
+For Hugging Face Spaces, create a **Docker** Space and push this repository; set secrets/environment variables such as `GROQ_API_KEY` in the Space settings. The Space must expose port 8080 (set `app_port: 8080` in the Space README metadata if the default 7860 is used). The `auth.sqlite3*` ignore entries in `.gitignore`/`.dockerignore` are retained only as legacy safety, so an old local database is not committed or copied into the image.
 
-Rate limiting is per client IP and shared across chat, upload, scrape, YouTube, vision, and title requests (one bucket per IP). Behind a reverse proxy, `request.client.host` is the proxy's address unless Uvicorn is configured to trust proxy headers. Set `--proxy-headers --forwarded-allow-ips <proxy-ip>` on the Uvicorn command line (or the equivalent `FORWARDED_ALLOW_IPS` env var) only for the exact proxy addresses that can reach the app; never trust `X-Forwarded-For` from arbitrary clients.
+## How RAG Works Here
 
-## The Science: RAG Implementation
-
-This architecture is originally inspired by:
-
-> **"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"** (Lewis et al., NeurIPS 2020)
-
-By combining **parametric memory** (the pre-trained weights of Llama 3) with **non-parametric memory** (our FAISS dynamic vector database), the system actively forces the LLM to read its own retrieved source texts before speaking. If the answer does not exist mathematically within the vector constraints, the system is instructed to explicitly refuse to answer, guaranteeing zero hallucinations during PDF queries.
+1. **Ingestion:** PDFs are extracted with PyMuPDF, websites with BeautifulSoup, and YouTube links with transcript extraction. Text is split into overlapping chunks and given deterministic metadata (`chunk_id`, `source_file`, `page`, `ordinal`, `content_hash`, and `chat_id` for private sources).
+2. **Storage:** Chunks are embedded with FastEmbed (`BAAI/bge-small-en-v1.5`) into a local FAISS index. The same chunks and metadata are persisted in `faiss_index/chunks.jsonl`, which is the source of truth for the docstore and BM25 index.
+3. **Retrieval:** Naive mode does dense top-3. Advanced and agentic modes run dense + BM25 retrieval scoped to the chat, fuse rankings with RRF, and rerank with a local cross-encoder.
+4. **Generation:** The LLM receives retrieved excerpts and optional chat history and is instructed to answer from the context and cite sources. It can still make mistakes, ignore instructions, or be misled by text inside documents; citations and groundedness checks reduce but do not eliminate this risk.
