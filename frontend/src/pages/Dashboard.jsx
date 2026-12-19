@@ -8,7 +8,7 @@ import MessageList from "../components/MessageList";
 import ChatInput from "../components/ChatInput";
 import PdfViewer from "../components/PdfViewer";
 
-const Dashboard = ({ isAdmin, isLoggedIn }) => {
+const Dashboard = ({ isAdmin }) => {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(1);
@@ -32,6 +32,8 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
 
   const [targetLanguage, setTargetLanguage] = useState("English");
   const [searchMode, setSearchMode] = useState("pdf");
+  const [mode, setMode] = useState("naive");
+  const [allowWebFallback, setAllowWebFallback] = useState(true);
 
   const [metrics, setMetrics] = useState({
     uptime: 0,
@@ -41,7 +43,6 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
   });
   const [showDevPanel, setShowDevPanel] = useState(false);
 
-  const fileInputRef = useRef(null);
   const imageInputRef = useRef(null);
   const [animatedMessageIds, setAnimatedMessageIds] = useState(() => new Set());
   const activeSessionIdRef = useRef(activeSessionId);
@@ -240,7 +241,9 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
         const res = await fetch(`${API_BASE}/api/metrics`);
         const data = await res.json();
         if (res.ok) setMetrics(data);
-      } catch (e) {}
+      } catch {
+        // Metrics polling is best-effort; ignore transient failures.
+      }
     };
     pollMetrics();
     const interval = setInterval(pollMetrics, 5000);
@@ -444,6 +447,8 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
           chat_history: `${chatHistoryStr}${historyAppend}`,
           language: targetLanguage,
           search_mode: searchMode,
+          mode: mode,
+          allow_web_fallback: allowWebFallback,
         }),
       });
 
@@ -458,7 +463,12 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
         role: "assistant",
         text: data.answer,
         sources: data.sources,
+        citations: data.citations,
         suggestions: data.suggestions,
+        trace: data.trace,
+        latency_ms: data.latency_ms,
+        usage: data.usage,
+        mode: data.mode,
         animate: true,
         animationPlayed: false,
       };
@@ -531,23 +541,29 @@ const Dashboard = ({ isAdmin, isLoggedIn }) => {
         setAccount={setAccount}
       />
 
-      <DevPanel showDevPanel={showDevPanel} metrics={metrics} />
+      <DevPanel
+        showDevPanel={showDevPanel}
+        metrics={metrics}
+        mode={mode}
+        lastMeta={messages.filter((m) => m.role === "assistant").slice(-1)[0]}
+      />
 
       <main className="glass-panel main-chat">
         <ChatHeader
           searchMode={searchMode}
           setSearchMode={setSearchMode}
+          mode={mode}
+          setMode={setMode}
+          allowWebFallback={allowWebFallback}
+          setAllowWebFallback={setAllowWebFallback}
           setUploading={setUploading}
           setMessages={setMessages}
           setLoading={setLoading}
           setLoadingSessionId={setLoadingSessionId}
           activeSessionId={activeSessionId}
           imageInputRef={imageInputRef}
-          fileInputRef={fileInputRef}
           uploading={uploading}
           loading={loading}
-          selectedPdfUrl={selectedPdfUrl}
-          isPdfOpen={isPdfOpen}
           setIsPdfOpen={setIsPdfOpen}
           setSessions={setSessions}
           setSelectedPdfUrl={setSelectedPdfUrl}

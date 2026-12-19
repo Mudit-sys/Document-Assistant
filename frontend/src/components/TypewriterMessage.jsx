@@ -122,21 +122,37 @@ const TypewriterMessage = ({
         </button>
       )}
 
-      {isDone && msgObj.sources && msgObj.sources.length > 0 && (
-        <details className="citation-box" style={{ marginTop: "15px" }}>
-          <summary>📄 View Source Citations</summary>
-          <div className="citation-content">
-            {msgObj.sources.map((s, idx) => (
-              <div key={idx} className="source-item">
-                <strong>
-                  Source {idx + 1}: {s.source_file} (Page {s.page})
-                </strong>
-                <p className="source-snippet">"{s.page_content}"</p>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
+      {isDone &&
+        (msgObj.citations?.length > 0 || msgObj.sources?.length > 0) && (
+          <details className="citation-box" style={{ marginTop: "15px" }}>
+            <summary>📄 View Source Citations</summary>
+            <div className="citation-content">
+              {msgObj.citations?.length > 0
+                ? msgObj.citations.map((c, idx) => (
+                    <div key={c.chunk_id || idx} className="source-item">
+                      <strong>
+                        Source {idx + 1}: {c.source_file} (Page {c.page})
+                      </strong>
+                      {c.chunk_id && (
+                        <span className="chunk-id">
+                          {" "}
+                          · {c.chunk_id.slice(0, 16)}
+                        </span>
+                      )}
+                      <p className="source-snippet">"{c.excerpt}"</p>
+                    </div>
+                  ))
+                : msgObj.sources.map((s, idx) => (
+                    <div key={idx} className="source-item">
+                      <strong>
+                        Source {idx + 1}: {s.source_file} (Page {s.page})
+                      </strong>
+                      <p className="source-snippet">"{s.page_content}"</p>
+                    </div>
+                  ))}
+            </div>
+          </details>
+        )}
     </div>
   );
 };

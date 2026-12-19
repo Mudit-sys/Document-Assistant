@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import TypewriterMessage from "./TypewriterMessage";
+import TracePanel from "./TracePanel";
 
 const MessageList = ({
   messages,
@@ -92,6 +93,18 @@ const MessageList = ({
                   <p style={{ whiteSpace: "pre-wrap" }}>{msg.text}</p>
                 </>
               )}
+
+              {msg.role === "assistant" && msg.trace?.length > 0 && (
+                <TracePanel trace={msg.trace} mode={msg.mode} />
+              )}
+
+              {msg.role === "assistant" &&
+                (msg.usage?.unverified || msg.usage?.grounded === false) && (
+                  <div className="unverified-warning">
+                    ⚠️ This answer could not be fully verified against the
+                    sources.
+                  </div>
+                )}
 
               {msg.pdfButton && (
                 <button

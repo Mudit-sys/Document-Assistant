@@ -1265,3 +1265,88 @@ body {
   background: rgba(201, 100, 66, 0.15);
   color: var(--text-primary);
 }
+
+/* ─── Agent trace and verification ────────────────── */
+.trace-panel {
+  margin-top: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.trace-toggle {
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.trace-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.trace-list {
+  margin: 0;
+  padding: 10px 14px 12px 30px;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.trace-item {
+  margin-bottom: 10px;
+}
+
+.trace-item:last-child {
+  margin-bottom: 0;
+}
+
+.trace-item-header strong {
+  color: var(--text-primary);
+}
+
+.trace-latency {
+  color: var(--text-tertiary);
+}
+
+.trace-detail {
+  margin-top: 6px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.72rem;
+}
+
+.chunk-id {
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+}
+
+.unverified-warning {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-light);
+  color: var(--accent-hover);
+  font-size: 0.8rem;
+}
+
+.fallback-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  cursor: pointer;
+  user-select: none;
+}

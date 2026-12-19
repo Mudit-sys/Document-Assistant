@@ -4,17 +4,18 @@ import { API_BASE } from "../config";
 const ChatHeader = ({
   searchMode,
   setSearchMode,
+  mode,
+  setMode,
+  allowWebFallback,
+  setAllowWebFallback,
   setUploading,
   setMessages,
   setLoading,
   setLoadingSessionId,
   activeSessionId,
   imageInputRef,
-  fileInputRef,
   uploading,
   loading,
-  selectedPdfUrl,
-  isPdfOpen,
   setIsPdfOpen,
   setSessions,
   setSelectedPdfUrl,
@@ -35,7 +36,7 @@ const ChatHeader = ({
         alert(
           "Backend Server error: You MUST restart your Python terminal server (Ctrl+C then python server.py) to enable the Wipe feature!",
         );
-    } catch (e) {
+    } catch {
       alert("Network Error: Make sure your Python backend server is running.");
     }
 
@@ -143,48 +144,6 @@ const ChatHeader = ({
     }
   };
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    setSelectedPdfUrl(URL.createObjectURL(file));
-    setUploading(true);
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "assistant",
-        text: `⏳ Analyzing '${file.name}' into vector space...`,
-      },
-    ]);
-
-    const formData = new FormData();
-    formData.append("file", file);
-    try {
-      const res = await fetch(`${API_BASE}/api/upload`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Upload failed");
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: `✅ **Success!** I have ingested *${file.name}*.\n\n**🤖 Executive Summary:**\n${data.summary}\n\nWhat questions do you have?`,
-          pdfButton: true,
-        },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: `⚠️ Error: ${err.message}` },
-      ]);
-      setSelectedPdfUrl(null);
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = null;
-    }
-  };
-
   return (
     <header className="chat-header">
       <h1>📚 Document Assistant</h1>
@@ -192,12 +151,32 @@ const ChatHeader = ({
       <div className="action-bar header-tools">
         <select
           className="lang-select"
-          value={searchMode}
-          onChange={(e) => setSearchMode(e.target.value)}
+          value={searchMode === "web" ? "web" : mode}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (value === "web") {
+              setSearchMode("web");
+            } else {
+              setSearchMode("pdf");
+              setMode(value);
+            }
+          }}
         >
-          <option value="pdf">📚 Search PDF Models</option>
+          <option value="naive">📚 Naive RAG</option>
+          <option value="advanced">⚡ Advanced RAG</option>
+          <option value="agentic">🤖 Agentic RAG</option>
           <option value="web">🌐 Explicit Internet Search</option>
         </select>
+        {searchMode !== "web" && mode === "agentic" && (
+          <label className="fallback-toggle">
+            <input
+              type="checkbox"
+              checked={allowWebFallback}
+              onChange={(e) => setAllowWebFallback(e.target.checked)}
+            />
+            Web fallback
+          </label>
+        )}
       </div>
 
       <div className="action-bar">
