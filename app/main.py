@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
-from app.api import ask, auth, chats, ingest, misc, vision
+from app.api import ask, ingest, misc, vision
 from app.rate_limit import RateLimiter
 from app.upload_limit import UploadBodyLimitMiddleware
 
@@ -33,7 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, chats, ask, ingest, misc, vision):
+for module in (ask, ingest, misc, vision):
     app.include_router(module.router)
 
 
