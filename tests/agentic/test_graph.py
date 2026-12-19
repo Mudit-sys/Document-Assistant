@@ -9,6 +9,7 @@ from app import state as app_state
 from app.pipelines.agentic import graph as graph_module
 from app.pipelines.agentic import nodes
 from app.pipelines.agentic import pipeline as pipeline_module
+from app.retrieval import pipeline as retrieval_pipeline
 
 
 class FakeStore:
@@ -86,7 +87,7 @@ def test_graph_full_retrieve_generate_path(monkeypatch):
     app_state.brain.reset()
     app_state.brain.vector_store = FakeStore()
     app_state.brain.docstore = _docstore()
-    monkeypatch.setattr(nodes, "rerank", _fixed_rerank)
+    monkeypatch.setattr(retrieval_pipeline, "rerank", _fixed_rerank)
     _patch_llm(
         monkeypatch,
         [
@@ -127,7 +128,7 @@ def test_graph_irrelevant_docs_retry_then_fallback(monkeypatch):
     app_state.brain.reset()
     app_state.brain.vector_store = FakeStore()
     app_state.brain.docstore = _docstore()
-    monkeypatch.setattr(nodes, "rerank", _fixed_rerank)
+    monkeypatch.setattr(retrieval_pipeline, "rerank", _fixed_rerank)
     _patch_llm(
         monkeypatch,
         [
@@ -222,7 +223,7 @@ def test_graph_ungrounded_regenerates_until_cap(monkeypatch):
     app_state.brain.reset()
     app_state.brain.vector_store = FakeStore()
     app_state.brain.docstore = _docstore()
-    monkeypatch.setattr(nodes, "rerank", _fixed_rerank)
+    monkeypatch.setattr(retrieval_pipeline, "rerank", _fixed_rerank)
 
     responses = [
         '{"route": "retrieve", "reason": "fact"}',

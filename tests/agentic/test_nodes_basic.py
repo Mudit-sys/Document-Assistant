@@ -5,6 +5,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from app import state as app_state
 from app.pipelines.agentic import nodes
+from app.retrieval import pipeline as retrieval_pipeline
 
 
 def _patch_llm(monkeypatch, responses):
@@ -95,8 +96,8 @@ def test_retrieve_uses_rewritten_query_and_reranks(monkeypatch):
             }
         ]
 
-    monkeypatch.setattr(nodes, "bm25_search", fake_bm25)
-    monkeypatch.setattr(nodes, "rerank", fake_rerank)
+    monkeypatch.setattr(retrieval_pipeline, "bm25_search", fake_bm25)
+    monkeypatch.setattr(retrieval_pipeline, "rerank", fake_rerank)
     state = nodes.retrieve(
         {
             "question": "original",
@@ -125,12 +126,12 @@ def test_retrieve_bm25_failure_keeps_dense_results(monkeypatch):
     ]
     app_state.brain.bm25 = object()
     monkeypatch.setattr(
-        nodes,
+        retrieval_pipeline,
         "bm25_search",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bm25 broke")),
     )
     monkeypatch.setattr(
-        nodes,
+        retrieval_pipeline,
         "rerank",
         lambda query, candidates, top_k: [
             {

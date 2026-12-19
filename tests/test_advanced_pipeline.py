@@ -9,6 +9,7 @@ from langchain_core.runnables import RunnableLambda
 
 from app import state as app_state
 from app.pipelines import advanced
+from app.retrieval import pipeline as retrieval_pipeline
 
 
 class FakeStore:
@@ -53,7 +54,7 @@ def test_advanced_run_returns_uniform_result(monkeypatch):
         metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1},
     )
     monkeypatch.setattr(
-        advanced,
+        retrieval_pipeline,
         "rerank",
         lambda query, candidates, top_k: [
             {
@@ -100,7 +101,7 @@ def test_advanced_falls_back_when_reranker_fails(monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("reranker unavailable")
 
-    monkeypatch.setattr(advanced, "rerank", fail)
+    monkeypatch.setattr(retrieval_pipeline, "rerank", fail)
     monkeypatch.setattr(
         advanced,
         "get_llm",
@@ -171,7 +172,9 @@ def test_advanced_passes_suffix_and_history_to_llm(monkeypatch):
         "get_llm",
         lambda temperature=0: RunnableLambda(fake_llm),
     )
-    monkeypatch.setattr(advanced, "rerank", lambda query, candidates, top_k: [])
+    monkeypatch.setattr(
+        retrieval_pipeline, "rerank", lambda query, candidates, top_k: []
+    )
     try:
         advanced.run(
             {

@@ -22,11 +22,7 @@ from app.pipelines.agentic.prompts import (
 )
 from app.pipelines.agentic.state import RAGState
 from app.citations import parse_citations, render_context
-from app.retrieval.dense import dense_search
-from app.retrieval.hybrid import reciprocal_rank_fusion
-from app.retrieval.rerank import rerank
-from app.retrieval.sparse import bm25_search, build_bm25
-from app.state import brain
+from app.retrieval.pipeline import retrieve_candidates
 from app.suggestions import split_raw_answer
 
 
@@ -108,43 +104,13 @@ def rewrite(state: RAGState) -> RAGState:
 def retrieve(state: RAGState) -> RAGState:
     _check_cancelled(state)
     query = state.get("rewritten_question") or state.get("question", "")
-    dense = (
-        dense_search(brain.vector_store, query, k=config.RETRIEVAL_TOP_N)
-        if brain.vector_store is not None
-        else []
+    trace = list(state.get("trace", []))
+    candidates = retrieve_candidates(
+        query, trace=trace, include_stages=False
     )
-    sparse_error = None
-    if brain.bm25 is None and brain.docstore:
-        try:
-            brain.bm25 = build_bm25(brain.docstore)
-        except Exception as exc:
-            brain.bm25 = None
-            sparse_error = f"{type(exc).__name__}: {exc}"
-    if brain.bm25 is not None:
-        try:
-            sparse = bm25_search(
-                brain.bm25, brain.docstore, query, k=config.RETRIEVAL_TOP_N
-            )
-        except Exception as exc:
-            sparse = []
-            sparse_error = f"{type(exc).__name__}: {exc}"
-    else:
-        sparse = []
-    fused = reciprocal_rank_fusion(dense, sparse, top_n=config.RETRIEVAL_TOP_N)
-    try:
-        reranked = rerank(query, fused, top_k=config.RERANK_FINAL_K)
-        decision = f"{len(reranked)} candidates"
-    except Exception as exc:
-        reranked = [
-            {**item, "channel": "rrf_fallback", "rank": rank}
-            for rank, item in enumerate(fused[: config.RERANK_FINAL_K])
-        ]
-        decision = f"fallback to fused ({type(exc).__name__})"
-    state["candidates"] = [item["document"] for item in reranked]
-    detail = {"dense": len(dense), "sparse": len(sparse), "fused": len(fused)}
-    if sparse_error:
-        detail["sparse_error"] = sparse_error
-    return append_trace(state, "retrieve", decision, detail)
+    state["candidates"] = [item["document"] for item in candidates]
+    state["trace"] = trace
+    return state
 
 
 def grade(state: RAGState) -> RAGState:
