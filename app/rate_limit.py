@@ -9,6 +9,8 @@ from threading import Lock
 
 from fastapi import HTTPException, Request
 
+from app import config
+
 
 class TokenBucket:
     def __init__(self, capacity: float, refill_per_second: float):
@@ -84,6 +86,8 @@ class RateLimiter:
 
 def enforce_rate_limit(request: Request) -> None:
     """FastAPI dependency for LLM/ingestion endpoints."""
+    if not config.RATE_LIMIT_ENABLED:
+        return
     limiter = request.app.state.rate_limiter
     key = request.client.host if request.client else "unknown"
     if not limiter.allow(key):

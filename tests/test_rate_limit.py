@@ -43,6 +43,7 @@ def test_middleware_returns_429_when_limit_exceeded(monkeypatch):
     monkeypatch.setattr(
         app.state, "rate_limiter", RateLimiter(capacity=1, refill_per_second=0)
     )
+    monkeypatch.setattr("app.config.RATE_LIMIT_ENABLED", True)
     client = TestClient(app)
 
     first = client.post("/api/chat", json={"query": "x", "mode": "typo"})
@@ -50,3 +51,25 @@ def test_middleware_returns_429_when_limit_exceeded(monkeypatch):
 
     assert first.status_code == 422
     assert second.status_code == 429
+
+
+def test_rate_limit_disabled_by_default():
+    """When RATE_LIMIT_ENABLED is false (default), rate limiting should not apply."""
+    # This test validates that the enforce_rate_limit function returns early
+    # when config.RATE_LIMIT_ENABLED is False.
+    # We'll monkeypatch in the test to verify nothing happens.
+    from app import config
+    from unittest.mock import Mock, patch
+    
+    # Create a mock request
+    mock_request = Mock()
+    mock_request.app.state.rate_limiter = Mock()
+    
+    # Patch config.RATE_LIMIT_ENABLED to False (default)
+    with patch.object(config, 'RATE_LIMIT_ENABLED', False):
+        from app.rate_limit import enforce_rate_limit
+        # Should return None immediately without checking limiter
+        result = enforce_rate_limit(mock_request)
+        assert result is None
+        # Rate limiter should not be accessed
+        mock_request.app.state.rate_limiter.allow.assert_not_called()
