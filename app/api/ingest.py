@@ -25,6 +25,23 @@ def validate_upload_size(size_bytes: int | None) -> None:
         )
 
 
+def validate_url(url: str) -> None:
+    """Validate that URL is absolute http/https with non-empty netloc."""
+    from urllib.parse import urlsplit
+    
+    parsed = urlsplit(url)
+    if not parsed.scheme or parsed.scheme.lower() not in ('http', 'https'):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid URL scheme '{parsed.scheme or 'none'}'. Only http:// and https:// URLs are allowed.",
+        )
+    if not parsed.netloc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid URL: missing hostname.",
+        )
+
+
 def _create_store_or_raise(chunks):
     """Create a new index only when no existing index needs protecting."""
     if brain.load_error or brain.index_exists():
@@ -199,6 +216,7 @@ async def scrape_website(link: str = Form(...)):
             detail="GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
         )
     brain.ensure_loaded()
+    validate_url(link)
     try:
         import requests
         from bs4 import BeautifulSoup

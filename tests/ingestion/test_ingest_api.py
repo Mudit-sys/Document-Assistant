@@ -288,3 +288,65 @@ def test_upload_copy_failure_cleans_partial_file(tmp_path, monkeypatch):
 
     assert exc.value.status_code == 500
     assert list(tmp_path.iterdir()) == []
+
+
+def test_scrape_rejects_non_http_urls(monkeypatch):
+    """Test that scrape endpoint rejects invalid URLs before any network call."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    
+    # Test file:// URL
+    response = client.post("/api/scrape", data={"link": "file:///etc/passwd"})
+    assert response.status_code == 422
+    assert "Invalid URL scheme" in response.json()["detail"]
+    
+    # Test ftp:// URL
+    response = client.post("/api/scrape", data={"link": "ftp://example.com/file.txt"})
+    assert response.status_code == 422
+    assert "Invalid URL scheme" in response.json()["detail"]
+    
+    # Test javascript: URL
+    response = client.post("/api/scrape", data={"link": "javascript:alert('x')"})
+    assert response.status_code == 422
+    assert "Invalid URL scheme" in response.json()["detail"]
+    
+    # Test URL without scheme
+    response = client.post("/api/scrape", data={"link": "example.com"})
+    assert response.status_code == 422
+    assert "Invalid URL scheme" in response.json()["detail"]
+    
+    # Test URL without hostname
+    response = client.post("/api/scrape", data={"link": "http://"})
+    assert response.status_code == 422
+    assert "missing hostname" in response.json()["detail"]
+
+
+def test_scrape_accepts_valid_http_urls(monkeypatch):
+    """Test that valid http/https URLs are accepted."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    
+    class FakeResponse:
+        text = "<html><body>Hello scrape</body></html>"
+    
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+    created = {"chunks": []}
+    _patch_store(monkeypatch, created)
+    
+    # Test http:// URL
+    response = client.post("/api/scrape", data={"link": "http://example.com"})
+    assert response.status_code == 200
+    
+    # Test https:// URL
+    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    assert response.status_code == 200
+
+
+def test_scrape_demo_mode_triggers_before_url_validation(monkeypatch):
+    """Test that DEMO_MODE=true triggers 403 before URL validation."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    # Patch DEMO_MODE to true
+    monkeypatch.setattr("app.demo.config.DEMO_MODE", True)
+    
+    # Should get 403 even with valid URL
+    response = client.post("/api/scrape", data={"link": "https://example.com"})
+    assert response.status_code == 403
+    assert "disabled in demo mode" in response.json()["detail"]
