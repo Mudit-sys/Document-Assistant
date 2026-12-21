@@ -6,7 +6,7 @@ langchain-core
 langchain-community
 langchain-huggingface
 langchain-text-splitters
-fastembed
+fastembed==0.9.0
 langchain-groq
 groq
 faiss-cpu
