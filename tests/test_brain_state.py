@@ -20,6 +20,22 @@ def test_ensure_loaded_sets_store_and_docstore(monkeypatch):
     state_module.brain.reset()
 
 
+def test_ensure_loaded_rebuilds_chain_after_model_switch(monkeypatch):
+    fake_store = MagicMock()
+    fake_chain = MagicMock()
+    state_module.brain.reset()
+    state_module.brain.vector_store = fake_store
+
+    with patch(
+        "app.pipelines.naive.create_rag_chain", return_value=fake_chain
+    ) as create_chain:
+        state_module.brain.ensure_loaded()
+
+    assert state_module.brain.rag_chain is fake_chain
+    create_chain.assert_called_once_with(fake_store)
+    state_module.brain.reset()
+
+
 def test_ensure_loaded_missing_db_leaves_state_empty(monkeypatch):
     monkeypatch.setattr(state_module.os.path, "exists", lambda path: False)
     state_module.brain.reset()

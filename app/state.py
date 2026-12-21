@@ -48,6 +48,18 @@ class BrainState:
                 self.rag_chain = None
                 self.docstore = []
                 self.load_error = str(e)
+        elif self.rag_chain is None:
+            # The vector store is already loaded, but a provider/model switch
+            # cleared the cached chain. Rebuild it instead of reporting that
+            # no documents exist.
+            try:
+                from app.pipelines.naive import create_rag_chain
+
+                self.rag_chain = create_rag_chain(self.vector_store)
+                self.load_error = None
+            except Exception as e:
+                print(f"Warning: Failed to rebuild RAG chain: {e}")
+                self.load_error = str(e)
         return self.vector_store
 
     def reset(self):

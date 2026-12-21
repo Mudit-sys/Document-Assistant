@@ -2,6 +2,7 @@
 
 import sys
 import types
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -110,6 +111,37 @@ def test_post_updates_runtime_selection_and_metrics(monkeypatch):
     metrics = client.get("/api/metrics")
     assert metrics.status_code == 200
     assert metrics.json()["model"] == selected_model
+
+
+def test_chat_after_provider_switch_rebuilds_chain(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from app import state as app_state
+
+    _set_api_keys(monkeypatch, groq=True, nvidia=True)
+    app_state.brain.reset()
+    app_state.brain.vector_store = MagicMock()
+    app_state.brain.rag_chain = MagicMock()
+
+    fake_chain = MagicMock()
+    fake_chain.invoke.return_value = {"answer": "NVIDIA answer", "context": []}
+
+    try:
+        with patch(
+            "app.pipelines.naive.create_rag_chain", return_value=fake_chain
+        ):
+            response = client.post(
+                "/api/chat",
+                json={
+                    "query": "hello",
+                    "mode": "naive",
+                    "chat_id": "provider-switch",
+                },
+            )
+        assert response.status_code == 200
+        assert response.json()["answer"] == "NVIDIA answer"
+    finally:
+        app_state.brain.reset()
 
 
 def test_changing_llm_resets_cached_chains(monkeypatch):
