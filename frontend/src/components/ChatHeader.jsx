@@ -1,6 +1,18 @@
 import React from "react";
 import { API_BASE } from "../config";
 import { clearStoredSessions } from "../utils/chatHistory";
+import {
+  Brain,
+  Video,
+  Camera,
+  Globe,
+  Zap,
+  BrainCircuit,
+  Bot,
+  AlertTriangle,
+  Upload,
+  Eye
+} from "lucide-react";
 
 const ChatHeader = ({
   searchMode,
@@ -63,7 +75,7 @@ const ChatHeader = ({
     setUploading(true);
     appendMessage(targetChatId, {
       role: "assistant",
-      text: `⏳ Scraping mathematical transcript from YouTube Video and generating vector clusters...`,
+      text: `Scraping mathematical transcript from YouTube Video and generating vector clusters...`,
     });
 
     try {
@@ -79,12 +91,12 @@ const ChatHeader = ({
 
       appendMessage(targetChatId, {
         role: "assistant",
-        text: `✅ Successfully multi-mapped YouTube Video into FAISS Vector Space! You can now cross-reference it with the PDFs.`,
+        text: `Successfully multi-mapped YouTube Video into FAISS Vector Space! You can now cross-reference it with the PDFs.`,
       });
     } catch (err) {
       appendMessage(targetChatId, {
         role: "assistant",
-        text: `⚠️ Error during YouTube Ingestion: ${err.message}`,
+        text: `Error during YouTube Ingestion: ${err.message}`,
       });
     } finally {
       setUploading(false);
@@ -117,12 +129,12 @@ const ChatHeader = ({
 
       appendMessage(targetChatId, {
         role: "assistant",
-        text: `👁️ **Vision Protocol Analysis:**\n\n${data.answer}`,
+        text: `**Vision Protocol Analysis:**\n\n${data.answer}`,
       });
     } catch (err) {
       appendMessage(targetChatId, {
         role: "assistant",
-        text: `⚠️ Vision Error: ${err.message}`,
+        text: `Vision Error: ${err.message}`,
       });
     } finally {
       setLoading(false);
@@ -133,7 +145,7 @@ const ChatHeader = ({
 
   return (
     <header className="chat-header">
-      <h1>📚 Document Assistant</h1>
+      <h1>Paper Assistant</h1>
 
       <div className="action-bar header-tools">
         <select
@@ -149,10 +161,10 @@ const ChatHeader = ({
             }
           }}
         >
-          <option value="naive">📚 Naive RAG</option>
-          <option value="advanced">⚡ Advanced RAG</option>
-          <option value="agentic">🤖 Agentic RAG</option>
-          <option value="web">🌐 Explicit Internet Search</option>
+          <option value="naive">Naive RAG</option>
+          <option value="advanced">Advanced RAG</option>
+          <option value="agentic">Agentic RAG</option>
+          <option value="web">Explicit Internet Search</option>
         </select>
         {searchMode !== "web" && mode === "agentic" && (
           <label className="fallback-toggle">
@@ -168,7 +180,7 @@ const ChatHeader = ({
 
       <div className="action-bar">
         <button className="action-btn danger-btn" onClick={resetDashboard}>
-          🧠 Wipe All
+          <AlertTriangle className="icon" /> Wipe All
         </button>
 
         <button
@@ -177,7 +189,15 @@ const ChatHeader = ({
           onClick={ingestYouTube}
           disabled={uploading}
         >
-          {uploading ? "⏳..." : "▶️ YouTube"}
+          {uploading ? (
+            <>
+              <Upload className="icon" /> Uploading...
+            </>
+          ) : (
+            <>
+              <Video className="icon" /> YouTube
+            </>
+          )}
         </button>
         <input
           type="file"
@@ -192,7 +212,15 @@ const ChatHeader = ({
           onClick={() => imageInputRef.current?.click()}
           disabled={uploading || loading}
         >
-          {loading ? "⏳..." : "📸 Analyze Chart"}
+          {loading ? (
+            <>
+              <Upload className="icon" /> Uploading...
+            </>
+          ) : (
+            <>
+              <Camera className="icon" /> Analyze Chart
+            </>
+          )}
         </button>
       </div>
     </header>

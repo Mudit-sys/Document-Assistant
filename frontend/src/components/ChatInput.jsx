@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from "react";
 import { API_BASE } from "../config";
+import { Paperclip, Mic, Square, ArrowUp, X } from "lucide-react";
 
 const ChatInput = ({
   searchMode,
@@ -10,12 +11,14 @@ const ChatInput = ({
   toggleListening,
   isListening,
   handleSend,
+  chatLoading,
   loading,
   uploading,
   setUploading,
   appendMessage,
   chatId,
   setSelectedPdfUrl,
+  abortCurrentRequest,
 }) => {
   const fileInputRef = useRef(null);
   const previewUrlRef = useRef(null);
@@ -63,7 +66,7 @@ const ChatInput = ({
     setUploading(true);
     appendMessage(uploadChatId, {
       role: "assistant",
-      text: `⏳ Analyzing '${file.name}' into vector space...`,
+      text: `Analyzing '${file.name}' into vector space...`,
     });
 
     const formData = new FormData();
@@ -81,9 +84,9 @@ const ChatInput = ({
       summaryForHistory = `assistant: ${data.summary}\n`;
       appendMessage(uploadChatId, {
         role: "assistant",
-        text: `✅ **Success!** I have ingested *${file.name}*.
+        text: `**Success!** I have ingested *${file.name}*.
 
-**🤖 Executive Summary:**
+**Executive Summary:**
 ${data.summary}
 
 What questions do you have?`,
@@ -95,7 +98,7 @@ What questions do you have?`,
     } catch (err) {
       appendMessage(uploadChatId, {
         role: "assistant",
-        text: `⚠️ Error: ${err.message}`,
+        text: `Error: ${err.message}`,
       });
     } finally {
       setUploading(false);
@@ -138,7 +141,7 @@ What questions do you have?`,
               title="Remove attachment"
               aria-label="Remove attachment"
             >
-              ×
+              <X className="icon-sm" />
             </button>
           </div>
         )}
@@ -161,25 +164,39 @@ What questions do you have?`,
             className="upload-pill-btn"
             onClick={() => fileInputRef.current?.click()}
             title="Attach PDF"
+            aria-label="Attach PDF"
           >
-            +
+            <Paperclip className="icon" />
           </button>
         </div>
       </div>
 
-      <button
-        onClick={toggleListening}
-        className={`mic-btn ${isListening ? "listening" : ""}`}
-        title="Voice Dictation"
-      >
-        🎤
-      </button>
+      {chatLoading ? (
+        <button
+          onClick={abortCurrentRequest}
+          className="stop-btn"
+          aria-label="Stop generation"
+        >
+          <Square className="icon" />
+        </button>
+      ) : (
+        <button
+          onClick={toggleListening}
+          className={`mic-btn ${isListening ? "listening" : ""}`}
+          title="Voice Dictation"
+          aria-label="Voice Dictation"
+        >
+          <Mic className="icon" />
+        </button>
+      )}
       <button
         onClick={handleSubmit}
         disabled={(!input.trim() && !attachedFile) || loading || uploading}
         className="send-btn"
+        aria-label="Send"
+        title="Send"
       >
-        {loading || uploading ? "..." : "Send"}
+        <ArrowUp className="icon" />
       </button>
     </div>
   );

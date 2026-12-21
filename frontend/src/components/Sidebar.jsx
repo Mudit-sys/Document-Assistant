@@ -1,4 +1,15 @@
 import React, { useState } from "react";
+import {
+  Plus,
+  MessageSquare,
+  Trash2,
+  Settings,
+  ChevronUp,
+  ChevronDown,
+  Download,
+  X,
+  Menu
+} from "lucide-react";
 
 const Sidebar = ({
   sessions,
@@ -12,123 +23,199 @@ const Sidebar = ({
   targetLanguage,
   setTargetLanguage,
   exportLog,
+  isSidebarOpen,
+  setIsSidebarOpen,
+  theme,
+  toggleTheme
 }) => {
   const [showSettings, setShowSettings] = useState(false);
 
+  // Close sidebar on backdrop click and Escape key
+  const handleBackdropClick = (e) => {
+    if (e.target.classList.contains('sidebar-backdrop')) {
+      setIsSidebarOpen(false);
+    }
+  };
+
+  // Add Escape key listener
+  React.useEffect(() => {
+    const handleEscape = (e) => {
+      if (e.key === 'Escape' && isSidebarOpen) {
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isSidebarOpen, setIsSidebarOpen]);
+
   return (
-    <aside className="chat-history-sidebar glass-panel">
+    <>
       <button
-        className="new-chat-btn"
-        onClick={() =>
-          createSession().catch((error) => window.alert(error.message))
-        }
+        className="mobile-menu-button"
+        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+        aria-label="Menu"
+        style={{ position: 'absolute', top: '10px', left: '10px', zIndex: 1000 }}
       >
-        ➕ New Chat
+        <Menu className="icon" />
       </button>
-      <p className="sidebar-title">Recent Threads</p>
-      <div className="sessions-list">
-        {sessions.map((s) => (
-          <div
-            key={s.id}
-            className={`session-item ${s.id === activeSessionId ? "active" : ""}`}
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-            onClick={() => {
-              setActiveSessionId(s.id);
-              setMessages(s.messages);
-            }}
-          >
-            <span
-              style={{
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
+      {isSidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={handleBackdropClick}
+        />
+      )}
+      <aside className={`chat-history-sidebar ${isSidebarOpen ? "open" : ""}`}>
+        <div className="sidebar-header">
+          <h2 className="brand-title">Paper Assistant</h2>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
             >
-              💬 {s.name}
-            </span>
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                deleteSession(s.id).catch((error) =>
-                  window.alert(error.message),
-                );
-              }}
-              style={{
-                color: "rgba(239, 68, 68, 0.8)",
-                cursor: "pointer",
-                padding: "0 5px",
-              }}
-              title="Delete Chat"
+              {theme === "light" ? (
+                <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              ) : (
+                <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="5" />
+                  <line x1="12" y1="1" x2="12" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="23" />
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                  <line x1="1" y1="12" x2="3" y2="12" />
+                  <line x1="21" y1="12" x2="23" y2="12" />
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                </svg>
+              )}
+            </button>
+            <button
+              className="sidebar-close-btn"
+              onClick={() => setIsSidebarOpen(false)}
+              aria-label="Close sidebar"
             >
-              🗑️
-            </span>
+              <X className="icon" />
+            </button>
           </div>
-        ))}
-      </div>
-      <div
-        className="sidebar-footer"
-        style={{ display: "flex", flexDirection: "column", gap: "10px" }}
-      >
+        </div>
         <button
-          className="action-btn"
-          onClick={() => setShowSettings(!showSettings)}
-          style={{
-            width: "100%",
-            justifyContent: "center",
-            marginBottom: showSettings ? "0" : "10px",
-          }}
+          className="new-chat-btn"
+          onClick={() =>
+            createSession().catch((error) => window.alert(error.message))
+          }
+          aria-label="New Chat"
         >
-          ⚙️ Settings {showSettings ? "▲" : "▼"}
+          <Plus className="icon" /> New Chat
         </button>
-
-        {showSettings && (
-          <div
+        <p className="sidebar-title">Recent Threads</p>
+        <div className="sessions-list">
+          {sessions.map((s) => (
+            <div
+              key={s.id}
+              className={`session-item ${s.id === activeSessionId ? "active" : ""}`}
+              onClick={() => {
+                setActiveSessionId(s.id);
+                setMessages(s.messages);
+                setIsSidebarOpen(false);
+              }}
+            >
+              <MessageSquare className="icon" style={{ marginRight: "8px", flexShrink: 0 }} />
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  flex: 1,
+                }}
+              >
+                {s.name}
+              </span>
+              <button
+                className="delete-session-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteSession(s.id).catch((error) =>
+                    window.alert(error.message),
+                  );
+                }}
+                aria-label="Delete Chat"
+              >
+                <Trash2 className="icon-sm" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div
+          className="sidebar-footer"
+          style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+        >
+          <button
+            className="action-btn"
+            onClick={() => setShowSettings(!showSettings)}
             style={{
-              background: "var(--bg-primary)",
-              padding: "10px",
-              borderRadius: "8px",
-              border: "1px solid var(--border-color)",
-              marginBottom: "10px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
+              width: "100%",
+              justifyContent: "center",
+              marginBottom: showSettings ? "0" : "10px",
             }}
           >
-            <button
-              className="dev-toggle-btn"
-              onClick={() => setShowDevPanel(!showDevPanel)}
-              style={{ width: "100%" }}
-            >
-              {showDevPanel ? "Close Analytics" : "⚙️ Diagnostics"}
-            </button>
-            <select
-              className="lang-select"
-              value={targetLanguage}
-              onChange={(e) => setTargetLanguage(e.target.value)}
-              style={{ width: "100%" }}
-            >
-              <option value="English">🇺🇸 English</option>
-              <option value="Spanish">🇪🇸 Español</option>
-              <option value="French">🇫🇷 Français</option>
-              <option value="Hindi">🇮🇳 Hindi</option>
-            </select>
-            <button
-              className="action-btn"
-              onClick={exportLog}
-              style={{ width: "100%" }}
-            >
-              📥 Export Log
-            </button>
-          </div>
-        )}
+            <Settings className="icon" /> Settings {showSettings ? <ChevronUp className="icon" /> : <ChevronDown className="icon" />}
+          </button>
 
-        <p style={{ textAlign: "center" }}>Powered by FAISS RAG</p>
-      </div>
-    </aside>
+          {showSettings && (
+            <div
+              style={{
+                background: "var(--bg-primary)",
+                padding: "12px",
+                borderRadius: "var(--radius-md)",
+                border: "1px solid var(--border-color)",
+                marginBottom: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <button
+                className="dev-toggle-btn"
+                onClick={() => setShowDevPanel(!showDevPanel)}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: "8px", justifyContent: "center" }}
+              >
+                {showDevPanel ? (
+                  <>
+                    <X className="icon" /> Close Analytics
+                  </>
+                ) : (
+                  <>
+                    <Settings className="icon" /> Diagnostics
+                  </>
+                )}
+              </button>
+              <select
+                className="lang-select"
+                value={targetLanguage}
+                onChange={(e) => setTargetLanguage(e.target.value)}
+                style={{ width: "100%" }}
+              >
+                <option value="English">English</option>
+                <option value="Spanish">Español</option>
+                <option value="French">Français</option>
+                <option value="Hindi">Hindi</option>
+              </select>
+              <button
+                className="action-btn"
+                onClick={exportLog}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: "8px", justifyContent: "center" }}
+              >
+                <Download className="icon" /> Export Log
+              </button>
+            </div>
+          )}
+
+          <p style={{ textAlign: "center" }}>Powered by FAISS RAG</p>
+        </div>
+      </aside>
+    </>
   );
 };
 

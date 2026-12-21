@@ -3,7 +3,7 @@ import React from "react";
 const DevPanel = ({ showDevPanel, metrics, mode, lastMeta }) => {
   return (
     <div className={`dev-sidebar glass-panel ${showDevPanel ? "open" : ""}`}>
-      <h3>📊 Live AI Metrics</h3>
+      <h3>Live AI Metrics</h3>
       <ul>
         <li>
           <strong>Engine:</strong> {metrics.model}

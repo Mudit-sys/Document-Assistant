@@ -38,17 +38,49 @@ for (const mode of ["naive", "advanced", "agentic"]) {
 test("stop aborts an in-flight chat without appending an answer", async ({ page }) => {
   await mockBackend(page, { holdChat: true });
   await openApp(page);
+  const aborted = page.waitForEvent("requestfailed", {
+    predicate: (request) =>
+      new URL(request.url()).pathname === "/api/chat" &&
+      request.failure()?.errorText === "net::ERR_ABORTED",
+  });
   await send(page, "Abort this request");
 
   const stop = page.getByRole("button", { name: /stop/i }).last();
   await expect(stop).toBeVisible();
   await stop.click();
+  expect((await aborted).failure()?.errorText).toBe("net::ERR_ABORTED");
   await expect(stop).toBeHidden();
   await expect(page.locator(".loading-indicator")).toHaveCount(0);
   await expect(page.getByRole("textbox")).toBeEnabled();
   await expect(page.locator(".message-bubble.assistant")).toHaveCount(1);
   await expect(page.locator(".message-bubble.assistant").last()).not.toContainText("DermFuse");
   await expect(page.locator(".message-bubble.assistant").last()).not.toContainText("API Error");
+});
+
+test("non-cancellable vision work does not show Stop and recovers after completion", async ({ page }) => {
+  await mockBackend(page);
+  let releaseVision;
+  const visionPending = new Promise((resolve) => { releaseVision = resolve; });
+  await page.route("**/api/vision", async (route) => {
+    await visionPending;
+    await route.fulfill({ json: { answer: "Mock chart analysis." } });
+  });
+  await openApp(page);
+  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: "chart.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9WlSgAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+
+  await expect(page.locator(".loading-indicator")).toBeVisible();
+  await expect(page.getByRole("button", { name: /stop/i })).toHaveCount(0);
+  releaseVision();
+  await expect(page.locator(".message-bubble.assistant").last()).toContainText("Mock chart analysis.");
+  await expect(page.locator(".loading-indicator")).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toBeEnabled();
 });
 
 test("stop during typewriter shows the complete answer", async ({ page }) => {

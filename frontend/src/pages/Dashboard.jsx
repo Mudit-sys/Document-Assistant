@@ -65,8 +65,8 @@ const Dashboard = () => {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingSessionId, setLoadingSessionId] = useState(null);
-
   const [uploading, setUploading] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false); // Separate state for cancellable chat requests
   const [selectedPdfUrl, setSelectedPdfUrl] = useState(null);
   const [isPdfOpen, setIsPdfOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -86,12 +86,31 @@ const Dashboard = () => {
   });
   const [showDevPanel, setShowDevPanel] = useState(false);
 
+  // Theme state
+  const [theme, setTheme] = useState(() => {
+    const savedTheme = localStorage.getItem("theme");
+    return savedTheme || "light";
+  });
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
   const imageInputRef = useRef(null);
   const [animatedMessageIds, setAnimatedMessageIds] = useState(() => new Set());
   const activeSessionIdRef = useRef(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  const abortControllerRef = useRef(null);
+  // Theme toggle function
+  const toggleTheme = () => {
+    const newTheme = theme === "light" ? "dark" : "light";
+    setTheme(newTheme);
+    localStorage.setItem("theme", newTheme);
+  };
+
+  // Apply theme to document
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   const appendMessageToSession = useCallback((sessionId, message) => {
     setSessions((previous) =>
@@ -235,7 +254,7 @@ const Dashboard = () => {
   };
 
   const exportLog = () => {
-    let logText = `📚 Document Chat Log (${sessions.find((s) => s.id === activeSessionId)?.name})\n===============================\n\n`;
+    let logText = `Document Chat Log (${sessions.find((s) => s.id === activeSessionId)?.name})\n===============================\n\n`;
     messages.forEach((m) => {
       logText += `[${m.role.toUpperCase()}]:\n${m.text}\n\n--------------------\n`;
     });
@@ -274,6 +293,16 @@ const Dashboard = () => {
     );
   };
 
+  const abortCurrentRequest = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setLoading(false);
+    setLoadingSessionId(null);
+    setChatLoading(false);
+  };
+
   const extractLinkFromText = (text) => {
     if (!text) return null;
     const match = text.match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
@@ -288,6 +317,9 @@ const Dashboard = () => {
   ) => {
     const rawText = overrideText || input.trim();
     if (!rawText) return;
+
+    // Abort any ongoing request before starting a new one
+    abortCurrentRequest();
 
     const requestSessionId = sessionId || activeSessionIdRef.current;
     const sessionMessages = getSessionMessages(
@@ -322,14 +354,14 @@ const Dashboard = () => {
         const successMessage = {
           id: globalThis.crypto.randomUUID(),
           role: "assistant",
-          text: `✅ I ingested the website and added it to the AI brain: ${detectedLink}`,
+          text: `I ingested the website and added it to the AI brain: ${detectedLink}`,
         };
         appendMessageToSession(requestSessionId, successMessage);
       } catch (err) {
         const errorMessage = {
           id: globalThis.crypto.randomUUID(),
           role: "assistant",
-          text: `⚠️ URL ingestion failed: ${err.message}`,
+          text: `URL ingestion failed: ${err.message}`,
         };
         appendMessageToSession(requestSessionId, errorMessage);
       } finally {
@@ -354,8 +386,11 @@ const Dashboard = () => {
     };
     appendMessageToSession(requestSessionId, userMessage);
     if (!overrideText) setInput("");
-    setLoading(true);
-    setLoadingSessionId(requestSessionId);
+    // Set chatLoading state for cancellable chat request
+    setChatLoading(true);
+
+    // Create new AbortController for this request
+    abortControllerRef.current = new AbortController();
 
     if (sessionMessages.length === 1) {
       fetch(`${API_BASE}/api/title`, {
@@ -387,6 +422,7 @@ const Dashboard = () => {
           mode: mode,
           allow_web_fallback: allowWebFallback,
         }),
+        signal: abortControllerRef.current.signal,
       });
 
       const data = await res.json();
@@ -411,15 +447,25 @@ const Dashboard = () => {
       };
       appendMessageToSession(requestSessionId, assistantMessage);
     } catch (err) {
-      const errorMessage = {
-        id: globalThis.crypto.randomUUID(),
-        role: "assistant",
-        text: `⚠️ API Error: ${err.message}`,
-      };
-      appendMessageToSession(requestSessionId, errorMessage);
+      // Don't show error message for aborted requests
+      if (err.name !== "AbortError") {
+        const errorMessage = {
+          id: globalThis.crypto.randomUUID(),
+          role: "assistant",
+          text: `API Error: ${err.message}`,
+        };
+        appendMessageToSession(requestSessionId, errorMessage);
+      }
     } finally {
-      setLoading(false);
-      setLoadingSessionId(null);
+      // Always reset chatLoading
+      setChatLoading(false);
+
+      // Only reset other state if this is still the active request
+      if (abortControllerRef.current?.signal.aborted === false) {
+        setLoading(false);
+        setLoadingSessionId(null);
+        abortControllerRef.current = null;
+      }
     }
   };
 
@@ -434,7 +480,7 @@ const Dashboard = () => {
   if (sessions.length === 0) return null;
 
   return (
-    <div className={`app-container ${isPdfOpen ? "split-view" : ""}`}>
+    <div className={`app-container ${isPdfOpen ? "split-view" : ""} ${isSidebarOpen ? "sidebar-open" : ""}`}>
       <div className="blob blob-1"></div>
       <div className="blob blob-2"></div>
 
@@ -450,6 +496,10 @@ const Dashboard = () => {
         targetLanguage={targetLanguage}
         setTargetLanguage={setTargetLanguage}
         exportLog={exportLog}
+        isSidebarOpen={isSidebarOpen}
+        setIsSidebarOpen={setIsSidebarOpen}
+        theme={theme}
+        toggleTheme={toggleTheme}
       />
 
       <DevPanel
@@ -502,12 +552,14 @@ const Dashboard = () => {
           toggleListening={toggleListening}
           isListening={isListening}
           handleSend={handleSend}
+          chatLoading={chatLoading}
           loading={loading}
           uploading={uploading}
           setUploading={setUploading}
           appendMessage={appendMessageToSession}
           chatId={activeSessionId}
           setSelectedPdfUrl={setSelectedPdfUrl}
+          abortCurrentRequest={abortCurrentRequest}
         />
       </main>
 

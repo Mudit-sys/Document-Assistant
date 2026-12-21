@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Square, FileText } from "lucide-react";
 
 const remarkBrToBreak = () => (tree) => {
   const convertBreaks = (node) => {
@@ -108,6 +109,9 @@ const TypewriterMessage = ({
             fontSize: "0.75rem",
             cursor: "pointer",
             transition: "all 0.2s",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
           }}
           onMouseOver={(e) => {
             e.target.style.color = "white";
@@ -118,14 +122,14 @@ const TypewriterMessage = ({
             e.target.style.background = "rgba(255,255,255,0.05)";
           }}
         >
-          🛑 Stop Generation
+          <Square className="icon-sm" /> Stop Generation
         </button>
       )}
 
       {isDone &&
         (msgObj.citations?.length > 0 || msgObj.sources?.length > 0) && (
           <details className="citation-box" style={{ marginTop: "15px" }}>
-            <summary>📄 View Source Citations</summary>
+            <summary><FileText className="icon" style={{ marginRight: "8px", verticalAlign: "middle" }} /> View Source Citations</summary>
             <div className="citation-content">
               {msgObj.citations?.length > 0
                 ? msgObj.citations.map((c, idx) => (

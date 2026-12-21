@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import TypewriterMessage from "./TypewriterMessage";
 import TracePanel from "./TracePanel";
+import { Volume2, Eye, AlertTriangle, FileText, ChevronDown } from "lucide-react";
 
 const MessageList = ({
   messages,
@@ -16,13 +17,9 @@ const MessageList = ({
   const containerRef = useRef(null);
   const shouldFollowLatestRef = useRef(true);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (container && shouldFollowLatestRef.current) {
-      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
-    }
-  }, [messages, loading]);
+  const previousMessagesLengthRef = useRef(0);
+  const isUserInteractingRef = useRef(false);
+  const interactionTimeoutRef = useRef(null);
 
   const handleScroll = () => {
     const container = containerRef.current;
@@ -39,6 +36,14 @@ const MessageList = ({
       shouldFollowLatestRef.current = false;
       setShowJumpToBottom(true);
     }
+    // Mark that user is interacting
+    isUserInteractingRef.current = true;
+    if (interactionTimeoutRef.current) {
+      clearTimeout(interactionTimeoutRef.current);
+    }
+    interactionTimeoutRef.current = setTimeout(() => {
+      isUserInteractingRef.current = false;
+    }, 500);
   };
 
   const jumpToBottom = () => {
@@ -49,6 +54,25 @@ const MessageList = ({
       behavior: "smooth",
     });
   };
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container && shouldFollowLatestRef.current && !isUserInteractingRef.current) {
+      // Only scroll if new messages were actually added
+      if (messages.length > previousMessagesLengthRef.current) {
+        container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+      }
+    }
+    previousMessagesLengthRef.current = messages.length;
+  }, [messages, loading]);
+
+  useEffect(() => {
+    return () => {
+      if (interactionTimeoutRef.current) {
+        clearTimeout(interactionTimeoutRef.current);
+      }
+    };
+  }, []);
 
   return (
     <div className="messages-shell">
@@ -104,7 +128,7 @@ const MessageList = ({
                 (!msg.animate || msg.animationPlayed) &&
                 (msg.usage?.unverified || msg.usage?.grounded === false) && (
                   <div className="unverified-warning">
-                    ⚠️ This answer could not be fully verified against the
+                    <AlertTriangle className="icon" style={{ width: "16px", height: "16px", marginRight: "8px" }} /> This answer could not be fully verified against the
                     sources.
                   </div>
                 )}
@@ -126,7 +150,7 @@ const MessageList = ({
                   }}
                   onClick={() => setIsPdfOpen(true)}
                 >
-                  📄 View Uploaded PDF
+                  <FileText className="icon" /> View Uploaded PDF
                 </button>
               )}
 
@@ -136,14 +160,14 @@ const MessageList = ({
                     className="voice-btn"
                     onClick={() => handleSpeak(msg.text)}
                   >
-                    🔊 Translate & Speak
+                    <Volume2 className="icon" /> Translate & Speak
                   </button>
                 </div>
               )}
 
               {msg.suggestions && msg.suggestions.length > 0 && (
                 <div className="suggestion-chips">
-                  <p className="chip-title">✨ Predictive Follow-Ups:</p>
+                  <p className="chip-title">Predictive Follow‑Ups:</p>
                   {msg.suggestions.map((sug, idx) => (
                     <button
                       key={idx}
@@ -174,8 +198,9 @@ const MessageList = ({
           type="button"
           onClick={jumpToBottom}
           title="Jump to bottom"
+          aria-label="Jump to bottom"
         >
-          ↓ Jump to bottom
+          <ChevronDown className="icon" /> Jump to bottom
         </button>
       )}
     </div>
