@@ -50,7 +50,7 @@ NVIDIA_BASE_URL = os.getenv(
     "NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"
 )
 NVIDIA_MODEL = os.getenv(
-    "NVIDIA_MODEL", "nvidia/nemotron-3-super-120b-a12b"
+    "NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"
 )
 
 # Selectable chat models. Keep ids exactly aligned with the providers' APIs.
@@ -61,16 +61,16 @@ GROQ_MODELS = [
 ]
 NVIDIA_MODELS = [
     {
-        "id": "nvidia/nemotron-3-super-120b-a12b",
-        "label": "Nemotron 3 Super 120B",
+        "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "label": "Nemotron 3.5 Super VL 120B",
     },
     {
         "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
         "label": "Nemotron 3.5 Lightning 30B",
     },
     {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b",
-        "label": "Nemotron 3 Ultra 550B",
+        "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "label": "Nemotron 3 Nano Omni 30B Reasoning",
     },
 ]
 

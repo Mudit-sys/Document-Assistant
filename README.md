@@ -149,7 +149,7 @@ All settings are read once by `app/config.py` at process start. Rate limiting is
 | `LLM_PROVIDER` | `groq` | Startup chat provider (`groq` or `nvidia`) |
 | `NVIDIA_API_KEY` | required for NVIDIA | NVIDIA NIM API key; never sent to the browser |
 | `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA NIM endpoint |
-| `NVIDIA_MODEL` | `nvidia/nemotron-3-super-120b-a12b` | Default NVIDIA NIM chat model |
+| `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Default NVIDIA NIM chat model |
 | `FRONTEND_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS allowlist |
 | `RATE_LIMIT_ENABLED` | `false` | Enable per-IP token-bucket rate limiting (`true`, `1`, `yes`, `on`) |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP bucket capacity/refill rate when rate limiting is enabled |
@@ -176,7 +176,7 @@ Open **Settings → LLM provider** and choose **Groq** or **NVIDIA NIM**, then p
 API keys are read only by the backend and are never stored in the browser:
 
 - **Groq:** set `GROQ_API_KEY` in the repo-root `.env` file.
-- **NVIDIA NIM:** create a key at [build.nvidia.com](https://build.nvidia.com/), then add `NVIDIA_API_KEY=nvapi-...` to the repo-root `.env` file and restart the backend. The default NVIDIA model is `nvidia/nemotron-3-super-120b-a12b`; `NVIDIA_MODEL` can override it.
+- **NVIDIA NIM:** create a key at [build.nvidia.com](https://build.nvidia.com/), then add `NVIDIA_API_KEY=nvapi-...` to the repo-root `.env` file and restart the backend. The default NVIDIA model is `nvidia/nemotron-3.5-super-vl-120b-a12b`; `NVIDIA_MODEL` can override it.
 
 For Azure Container Apps, add the key as a secret and reference it as `NVIDIA_API_KEY` on the `rag-backend` app, then restart/update the revision.
 

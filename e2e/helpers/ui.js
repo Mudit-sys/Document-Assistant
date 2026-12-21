@@ -23,8 +23,8 @@ export const DEFAULT_LLM_CONFIG = {
       configured: false,
       models: [
         {
-          id: "nvidia/nemotron-3-super-120b-a12b",
-          label: "Nemotron 3 Super 120B",
+          id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          label: "Nemotron 3.5 Super VL 120B",
         },
         {
           id: "nvidia/nemotron-3.5-lightning-30b-a3b",

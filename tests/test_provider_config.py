@@ -18,9 +18,9 @@ GROQ_MODEL_IDS = [
     "llama-3.3-70b-versatile",
 ]
 NVIDIA_MODEL_IDS = [
-    "nvidia/nemotron-3-super-120b-a12b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
 ]
 
 
