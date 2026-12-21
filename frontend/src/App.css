@@ -27,25 +27,6 @@
   --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-primary: #0d0d0d;
-    --bg-secondary: #161616;
-    --bg-sidebar: #1a1a1a;
-    --bg-input: #1a1a1a;
-    --text-primary: #f0f0f0;
-    --text-secondary: #a0a0a0;
-    --text-tertiary: #6e6e6e;
-    --border-color: #2d2d2d;
-    --border-light: #333333;
-    --user-bubble: #262626;
-    --user-bubble-text: #f0f0f0;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.5);
-  }
-}
-
 [data-theme="dark"] {
   --bg-primary: #0d0d0d;
   --bg-secondary: #161616;
@@ -194,6 +175,21 @@ body {
   border-color: var(--text-tertiary);
 }
 
+.sidebar-close-btn {
+  display: none;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 4px;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition: all var(--transition);
+}
+
+.sidebar-close-btn:hover {
+  background: var(--bg-secondary);
+}
+
 @media (max-width: 900px) {
   .mobile-menu-button {
     display: flex;
@@ -216,13 +212,6 @@ body {
 
   .sidebar-close-btn {
     display: flex !important;
-    background: transparent;
-    border: none;
-    color: var(--text-secondary);
-    padding: 4px;
-    cursor: pointer;
-    border-radius: var(--radius-md);
-    transition: all var(--transition);
   }
 
   .sidebar-close-btn:hover {

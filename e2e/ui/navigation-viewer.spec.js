@@ -7,11 +7,16 @@ test("mobile navigation closes by button, Escape, and backdrop", async ({ page }
   await openApp(page);
   const menu = page.getByRole("button", { name: /menu|navigation/i });
   const sidebar = page.locator(".chat-history-sidebar");
+  const close = page.getByRole("button", { name: /close sidebar/i });
 
+  await expect(menu).toBeVisible();
   await menu.click();
   await expect(sidebar).toBeInViewport({ ratio: 0.99 });
-  await page.getByRole("button", { name: /close/i }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(close).toBeVisible();
+  await close.click();
   await expect(sidebar).not.toBeInViewport({ ratio: 0.01 });
+  await expect(menu).toBeVisible();
 
   await menu.click();
   await expect(sidebar).toBeInViewport({ ratio: 0.99 });
@@ -26,6 +31,31 @@ test("mobile navigation closes by button, Escape, and backdrop", async ({ page }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(sidebar).toBeInViewport({ ratio: 0.99 });
   await expect(menu).toBeHidden();
+  await expect(close).toBeHidden();
+});
+
+test("theme toggle overrides OS preference and persists", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await mockBackend(page);
+  await openApp(page);
+  const root = page.locator("html");
+  const bodyBackground = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  expect(await bodyBackground()).toBe("rgb(13, 13, 13)");
+
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  expect(await bodyBackground()).toBe("rgb(255, 255, 255)");
+
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  expect(await bodyBackground()).toBe("rgb(255, 255, 255)");
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  expect(await bodyBackground()).toBe("rgb(13, 13, 13)");
 });
 
 test("PDF viewer close control uses SVG and no emoji", async ({ page }) => {

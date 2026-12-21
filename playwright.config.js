@@ -3,10 +3,18 @@ const { existsSync } = require("node:fs");
 const { resolve } = require("node:path");
 
 const root = __dirname;
-const python = process.env.E2E_PYTHON || resolve(root, ".venv", "Scripts", "python.exe");
-if (!existsSync(python)) {
-  throw new Error(`Python interpreter not found: ${python}. Set E2E_PYTHON.`);
-}
+const localPython = resolve(
+  root,
+  ".venv",
+  process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
+);
+const python =
+  process.env.E2E_PYTHON ||
+  (existsSync(localPython)
+    ? localPython
+    : process.platform === "win32"
+      ? "python.exe"
+      : "python3");
 
 module.exports = defineConfig({
   testDir: "./e2e",

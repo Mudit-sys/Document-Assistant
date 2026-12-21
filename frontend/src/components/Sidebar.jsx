@@ -50,14 +50,16 @@ const Sidebar = ({
 
   return (
     <>
-      <button
-        className="mobile-menu-button"
-        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-        aria-label="Menu"
-        style={{ position: 'absolute', top: '10px', left: '10px', zIndex: 1000 }}
-      >
-        <Menu className="icon" />
-      </button>
+      {!isSidebarOpen && (
+        <button
+          className="mobile-menu-button"
+          onClick={() => setIsSidebarOpen(true)}
+          aria-label="Menu"
+          style={{ position: 'absolute', top: '10px', left: '10px', zIndex: 1000 }}
+        >
+          <Menu className="icon" />
+        </button>
+      )}
       {isSidebarOpen && (
         <div
           className="sidebar-backdrop"
