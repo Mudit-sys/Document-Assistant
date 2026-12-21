@@ -80,7 +80,7 @@ Open `http://localhost:5173`. The frontend talks to the backend at `http://local
 `POST /api/chat` accepts `mode` and `search_mode`.
 
 - **`naive` (default):** dense FAISS retrieval of the top 3 chunks, then one LLM generation call. No BM25 and no reranker.
-- **`advanced`:** dense FAISS top 20 + BM25 top 20 candidates, reciprocal-rank fusion (RRF), then cross-encoder reranking to the top 4 (`RETRIEVAL_TOP_N=20`, `RERANK_FINAL_K=4`). The prompt asks for inline `[C1]`-style markers; returned `citations` are parsed from markers actually used by the answer (with a fallback to the retrieved set when no markers are parsed).
+- **`advanced`:** dense FAISS top 20 + BM25 top 20 candidates, reciprocal-rank fusion (RRF), then cross-encoder reranking to the top 8 (`RETRIEVAL_TOP_N=20`, `RERANK_FINAL_K=8`). The prompt asks for inline `[C1]`-style markers; returned `citations` are parsed from markers actually used by the answer (with a fallback to the retrieved set when no markers are parsed).
 - **`agentic`:** a LangGraph state machine that routes small talk to a direct answer, rewrites queries, retrieves with the advanced hybrid pipeline, grades relevance, generates, runs an LLM groundedness check, and can retry or fall back to web search. It is bounded: defaults are up to 3 retrieval passes (1 initial + 2 retries), 2 generation passes (1 initial + 1 retry), and `AGENT_TOTAL_TIMEOUT_S=90`. `allow_web_fallback: false` returns an honest "not found" instead of searching the web.
 
 `search_mode: "web"` is a separate explicit web-search mode. It bypasses the document corpus and answers from live DuckDuckGo results; it is not RAG over ingested documents and does not produce document citations. Web results can be wrong, truncated, rate-limited, or unavailable.
@@ -150,7 +150,7 @@ All settings are read once by `app/config.py` at process start. Rate limiting is
 | `MAX_QUERY_CHARS` | `4000` | Maximum chat query length |
 | `MAX_CHAT_HISTORY_CHARS` | `50000` | Maximum chat history length (UI sends the most recent messages within this budget) |
 | `RETRIEVAL_TOP_N` | `20` | Dense/BM25 candidate count and fused candidate cap |
-| `RERANK_FINAL_K` | `4` | Final cross-encoder document count |
+| `RERANK_FINAL_K` | `8` | Final cross-encoder document count |
 | `AGENT_MAX_RETRIEVAL` | `2` | Retrieval retries after the initial pass (3 total by default) |
 | `AGENT_MAX_GENERATION` | `2` | Total generation/check passes before returning an unverified answer |
 | `AGENT_TOTAL_TIMEOUT_S` | `90` | Cooperative agent timeout (also used as Groq request timeout) |

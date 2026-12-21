@@ -57,14 +57,13 @@ def _sources_from_citations(citations):
 
 def _explicit_web_search(request: ChatRequest, started: float):
     """Existing explicit web mode, preserved verbatim in behavior."""
-    from langchain_community.tools import DuckDuckGoSearchRun
     from langchain_core.prompts import PromptTemplate
 
     from app.llm import get_llm
+    from app.web_search import ddgs_search_simplified
 
     try:
-        search = DuckDuckGoSearchRun()
-        web_results = search.run(request.query)
+        web_results = ddgs_search_simplified(request.query, max_results=5)
     except Exception as e:
         web_results = f"DuckDuckGo Search Engine blocked the request (Rate Limit / Connection Error). Unable to fetch live data. Error trace: {str(e)}"
 
@@ -117,14 +116,13 @@ def _explicit_web_search(request: ChatRequest, started: float):
 
 def _web_fallback(request: ChatRequest, answer: str, suggestions: list[str]):
     """Legacy 'don't know' web fallback, gated by allow_web_fallback."""
-    from langchain_community.tools import DuckDuckGoSearchRun
     from langchain_core.prompts import PromptTemplate
 
     from app.llm import get_llm
+    from app.web_search import ddgs_search_simplified
 
     try:
-        search = DuckDuckGoSearchRun()
-        web_results = search.run(request.query)
+        web_results = ddgs_search_simplified(request.query, max_results=5)
 
         llm = get_llm(temperature=0.4)
         fallback_prompt = PromptTemplate.from_template(

@@ -293,9 +293,8 @@ def _mark_generation_retry(state: RAGState) -> None:
 
 
 def _web_search(query: str) -> str:
-    from langchain_community.tools import DuckDuckGoSearchRun
-
-    return DuckDuckGoSearchRun().run(query)
+    from app.web_search import ddgs_search_simplified
+    return ddgs_search_simplified(query, max_results=5)
 
 
 def fallback(state: RAGState) -> RAGState:
