@@ -149,6 +149,13 @@ def set_selected_llm(provider: str, model: str) -> dict:
 
     _selected_provider = provider
     _selected_model = model
+
+    # Cached chains/graphs hold the previous provider's LLM objects. Clear them
+    # so the next request rebuilds with the new provider/model.
+    from app.state import brain
+
+    brain.rag_chain = None
+    brain.graph = None
     return get_llm_config()
 
 

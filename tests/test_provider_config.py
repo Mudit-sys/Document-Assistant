@@ -112,6 +112,19 @@ def test_post_updates_runtime_selection_and_metrics(monkeypatch):
     assert metrics.json()["model"] == selected_model
 
 
+def test_changing_llm_resets_cached_chains(monkeypatch):
+    from app import state as app_state
+
+    _set_api_keys(monkeypatch, groq=True, nvidia=False)
+    app_state.brain.rag_chain = object()
+    app_state.brain.graph = object()
+
+    llm.set_selected_llm("groq", config.GROQ_MODEL)
+
+    assert app_state.brain.rag_chain is None
+    assert app_state.brain.graph is None
+
+
 def test_post_rejects_unknown_provider(monkeypatch):
     _set_api_keys(monkeypatch)
 
