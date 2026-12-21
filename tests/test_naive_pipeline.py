@@ -73,10 +73,12 @@ def test_naive_run_parses_suggestions_and_prompt_suffix():
     )
 
 
-def test_retriever_receives_raw_query_while_llm_gets_suffixed():
+def test_retriever_receives_raw_query_while_llm_gets_suffixed(monkeypatch):
     """Regression: retriever must search with raw query, LLM prompt gets suffix."""
     from langchain_core.retrievers import BaseRetriever
     from langchain_core.language_models import FakeListChatModel
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
 
     class CapturingRetriever(BaseRetriever):
         captured_query: str | None = None

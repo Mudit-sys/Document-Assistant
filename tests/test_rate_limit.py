@@ -79,17 +79,19 @@ def test_rate_limiter_evicts_idle_and_caps_entries(monkeypatch):
 
 
 def test_middleware_returns_429_when_limit_exceeded(monkeypatch):
-    monkeypatch.setattr(
-        app.state, "rate_limiter", RateLimiter(capacity=1, refill_per_second=0)
-    )
-    monkeypatch.setattr("app.config.RATE_LIMIT_ENABLED", True)
-    client = TestClient(app)
+    original_limiter = app.state.rate_limiter
+    app.state.rate_limiter = RateLimiter(capacity=1, refill_per_second=0)
+    try:
+        monkeypatch.setattr("app.config.RATE_LIMIT_ENABLED", True)
+        client = TestClient(app)
 
-    first = client.post("/api/chat", json={"query": "x", "mode": "typo"})
-    second = client.post("/api/chat", json={"query": "x", "mode": "typo"})
+        first = client.post("/api/chat", json={"query": "x", "mode": "typo"})
+        second = client.post("/api/chat", json={"query": "x", "mode": "typo"})
 
-    assert first.status_code == 422
-    assert second.status_code == 429
+        assert first.status_code == 422
+        assert second.status_code == 429
+    finally:
+        app.state.rate_limiter = original_limiter
 
 
 def test_rate_limit_disabled_by_default():
