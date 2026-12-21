@@ -173,7 +173,7 @@ def _initial_model(provider: str) -> str:
 _embeddings = None
 _selected_provider = _initial_provider()
 _selected_model = _initial_model(_selected_provider)
-_llm_cache: dict[tuple[str, str, float], object] = {}
+_llm_cache: dict[tuple[str, str, float, int | None], object] = {}
 _reranker = None
 
 
@@ -185,18 +185,20 @@ def get_embeddings():
     return _embeddings
 
 
-def get_llm(model_name=None, temperature=0.4):
+def get_llm(model_name=None, temperature=0.4, max_tokens=None):
     """Build or reuse the selected provider's chat model.
 
     An explicit model_name overrides only the model, preserving the selected
     provider. This keeps older call sites that pass a model directly working.
+    max_tokens is optional so short helper generations can stay within provider
+    rate-limit budgets.
     """
     provider = _selected_provider
     if provider not in _PROVIDER_LABELS:
         raise ValueError(f"Unknown LLM provider: {provider}")
 
     model_name = model_name or _selected_model
-    key = (provider, model_name, float(temperature))
+    key = (provider, model_name, float(temperature), max_tokens)
     if key not in _llm_cache:
         if provider == "nvidia":
             api_key = _provider_api_key("nvidia")
@@ -216,22 +218,28 @@ def get_llm(model_name=None, temperature=0.4):
                 f"Initializing shared LLM: {model_name} "
                 f"(provider={provider}, temperature={temperature})..."
             )
-            _llm_cache[key] = ChatNVIDIA(
-                model=model_name,
-                temperature=temperature,
-                api_key=api_key,
-                base_url=base_url,
-            )
+            nvidia_kwargs = {
+                "model": model_name,
+                "temperature": temperature,
+                "api_key": api_key,
+                "base_url": base_url,
+            }
+            if max_tokens is not None:
+                nvidia_kwargs["max_completion_tokens"] = max_tokens
+            _llm_cache[key] = ChatNVIDIA(**nvidia_kwargs)
         else:
             print(
                 f"Initializing shared LLM: {model_name} "
                 f"(provider={provider}, temperature={temperature})..."
             )
-            _llm_cache[key] = ChatGroq(
-                temperature=temperature,
-                model_name=model_name,
-                request_timeout=config.AGENT_TOTAL_TIMEOUT_S,
-            )
+            groq_kwargs = {
+                "temperature": temperature,
+                "model_name": model_name,
+                "request_timeout": config.AGENT_TOTAL_TIMEOUT_S,
+            }
+            if max_tokens is not None:
+                groq_kwargs["max_tokens"] = max_tokens
+            _llm_cache[key] = ChatGroq(**groq_kwargs)
     return _llm_cache[key]
 
 

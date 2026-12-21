@@ -253,7 +253,22 @@ def test_nvidia_construction_uses_base_url_and_key(monkeypatch):
     }
 
 
-def test_nvidia_llm_requires_api_key(monkeypatch):
+def test_nvidia_construction_forwards_max_tokens(monkeypatch):
+    _set_api_keys(monkeypatch, groq=True, nvidia=True)
+    captured = {}
+
+    class FakeChatNVIDIA:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    nvidia_module = types.ModuleType("langchain_nvidia_ai_endpoints")
+    nvidia_module.ChatNVIDIA = FakeChatNVIDIA
+    monkeypatch.setitem(sys.modules, "langchain_nvidia_ai_endpoints", nvidia_module)
+
+    llm.set_selected_llm("nvidia", config.NVIDIA_MODEL)
+    llm.get_llm(temperature=0, max_tokens=256)
+
+    assert captured["max_completion_tokens"] == 256
     _set_api_keys(monkeypatch, groq=True, nvidia=False)
     monkeypatch.setattr(llm, "_selected_provider", "nvidia")
     monkeypatch.setattr(llm, "_selected_model", config.NVIDIA_MODEL)

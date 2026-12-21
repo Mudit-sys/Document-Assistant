@@ -145,13 +145,20 @@ async def upload_document(
             if combined_text.strip():
                 from app.llm import get_llm
                 from langchain_core.prompts import PromptTemplate
-                llm_summarizer = get_llm(temperature=0.2)
-                summary_prompt = PromptTemplate.from_template(
-                    "You are an expert document analyst. Read the following excerpts from a newly uploaded document named '{filename}':\n\n{text}\n\nWrite a concise 2-paragraph executive summary capturing the key topics, purpose, and highlights of this document. Make it sound extremely professional and engaging."
-                )
-                summary_chain = summary_prompt | llm_summarizer
-                summary_res = summary_chain.invoke({"filename": filename, "text": combined_text})
-                summary = summary_res.content.strip()
+                try:
+                    llm_summarizer = get_llm(temperature=0.2, max_tokens=512)
+                    summary_prompt = PromptTemplate.from_template(
+                        "You are an expert document analyst. Read the following excerpts from a newly uploaded document named '{filename}':\n\n{text}\n\nWrite a concise 2-paragraph executive summary capturing the key topics, purpose, and highlights of this document. Make it sound extremely professional and engaging."
+                    )
+                    summary_chain = summary_prompt | llm_summarizer
+                    summary_res = summary_chain.invoke({"filename": filename, "text": combined_text})
+                    summary = summary_res.content.strip()
+                except Exception as exc:
+                    print(f"Warning: summary generation failed: {exc}")
+                    summary = (
+                        "Document ingested successfully. Automatic summary "
+                        "is temporarily unavailable."
+                    )
 
         return {
             "success": True,

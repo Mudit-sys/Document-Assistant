@@ -3,7 +3,19 @@
 from app import config, llm
 
 
-def test_get_llm_caches_by_model_and_temperature(monkeypatch):
+def test_get_llm_forwards_max_tokens(monkeypatch):
+    created = []
+
+    class FakeChat:
+        def __init__(self, **kwargs):
+            created.append(kwargs)
+
+    monkeypatch.setattr(llm, "ChatGroq", FakeChat)
+    monkeypatch.setattr(llm, "_llm_cache", {})
+
+    llm.get_llm(temperature=0, max_tokens=512)
+
+    assert created[0]["max_tokens"] == 512
     created = []
 
     class FakeChat:

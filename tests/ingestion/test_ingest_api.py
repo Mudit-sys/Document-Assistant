@@ -81,6 +81,30 @@ def test_upload_creates_store_with_metadata(tmp_path, monkeypatch):
     assert app_state.brain.bm25 is None
 
 
+def test_upload_succeeds_when_summary_generation_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setattr(
+        "langchain_community.document_loaders.PyMuPDFLoader", FakeLoader
+    )
+    created = {}
+    _patch_store(monkeypatch, created)
+    monkeypatch.setattr(
+        "app.llm.get_llm",
+        MagicMock(side_effect=RuntimeError("summary rate limited")),
+    )
+
+    response = client.post(
+        "/api/upload",
+        files={"file": ("a.pdf", b"%PDF fake", "application/pdf")},
+        data={"chat_id": "test-chat"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert "unavailable" in response.json()["summary"].lower()
+
+
 def test_upload_normalizes_chat_id_whitespace(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.ingest.DATASET_DIR", str(tmp_path))
     monkeypatch.setenv("RENDER", "1")
