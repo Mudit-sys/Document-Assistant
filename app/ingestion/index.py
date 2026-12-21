@@ -6,6 +6,7 @@ JSON object per line so the file stays append-friendly and diffable.
 """
 
 import json
+import ntpath
 import os
 import tempfile
 import shutil
@@ -272,7 +273,41 @@ def _resolve_corpus_path(value: str) -> str | None:
             continue
         if _is_inside_corpus(resolved):
             return resolved
-    return None
+
+    # A bundled index built on another OS can carry that machine's absolute
+    # paths (for example Windows paths running inside a Linux container).
+    # Re-anchor only the suffix after the corpus directory name onto the
+    # current corpus root, rejecting any traversal or mismatched location.
+    try:
+        corpus_root = os.path.realpath(os.path.abspath(config.CORPUS_DIR))
+    except (OSError, ValueError):
+        return None
+    corpus_name = os.path.basename(corpus_root)
+    if not corpus_name:
+        return None
+
+    drive, _ = ntpath.splitdrive(raw)
+    if not drive:
+        return None
+    normalized = ntpath.normpath(raw).replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    corpus_indexes = [
+        index
+        for index, part in enumerate(parts[:-1])
+        if part.casefold() == corpus_name.casefold()
+    ]
+    if not corpus_indexes:
+        return None
+    relative_parts = parts[corpus_indexes[-1] + 1 :]
+    if not relative_parts or any(part == ".." for part in relative_parts):
+        return None
+    try:
+        resolved = os.path.realpath(
+            os.path.abspath(os.path.join(corpus_root, *relative_parts))
+        )
+    except (OSError, ValueError):
+        return None
+    return resolved if _is_inside_corpus(resolved) else None
 
 
 def _is_bundled_corpus_record(metadata: dict) -> bool:

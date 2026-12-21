@@ -423,6 +423,34 @@ def test_legacy_migration_relative_corpus_path_is_resolved_safely(tmp_path):
     assert migrated_records[1]["metadata"]["chat_id"] == LEGACY_CHAT_ID
 
 
+def test_legacy_windows_corpus_path_resolves_inside_linux_container(tmp_path):
+    """Windows paths baked into the bundled index still resolve in the container."""
+    corpus_dir = tmp_path / "research-papers"
+    corpus_dir.mkdir()
+    (corpus_dir / "GraphRAG_2025.pdf").write_bytes(b"%PDF fake pdf")
+    private_dir = tmp_path / "dataset"
+    private_dir.mkdir()
+    (private_dir / "known.pdf").write_bytes(b"%PDF private pdf")
+
+    legacy_path = (
+        r"C:\Users\someone\project\research-papers\GraphRAG_2025.pdf"
+    )
+    private_path = r"C:\Users\someone\project\dataset\known.pdf"
+
+    with patch("app.config.CORPUS_DIR", str(corpus_dir)):
+        from app.ingestion.index import _resolve_corpus_path
+
+        resolved = _resolve_corpus_path(legacy_path)
+        assert resolved == os.path.realpath(str(corpus_dir / "GraphRAG_2025.pdf"))
+        assert _resolve_corpus_path(private_path) is None
+        assert (
+            _resolve_corpus_path(
+                r"C:\Users\someone\project\research-papers\..\dataset\known.pdf"
+            )
+            is None
+        )
+
+
 def test_legacy_migration_requires_existing_pdf_file(tmp_path):
     """Test that _is_bundled_corpus_record requires existing regular PDF files."""
     from app.ingestion.index import _is_bundled_corpus_record
