@@ -23,16 +23,16 @@ Add `MODEL_CONTEXT_WINDOW` to `app/config.py` as environment-overridable dict:
 ```python
 # app/config.py
 MODEL_CONTEXT_WINDOW = {
-    "openai/gpt-oss-20b": 16384,  # Default GROQ_MODEL, verify against provider docs
+    "qwen/qwen3.8-27b": 131072,  # Default GROQ_MODEL (131K context)
     # Add other supported models as needed
-    "__default__": 16384,
+    "__default__": 131072,
 }
 ```
 
 **Frontend model limit source**: Backend config endpoint or response metadata
 - No hardcoded model limits in frontend components
 - Obtain selected model's limit via: `/api/config` endpoint or in chat response
-- Current configured model: `config.GROQ_MODEL` (default: `openai/gpt-oss-20b`)
+- Current configured model: `config.GROQ_MODEL` (default: `qwen/qwen3.8-27b`)
 
 ### Backend API Enhancement
 Extend the response format to include context usage metadata derived from LangChain metadata:
@@ -66,8 +66,8 @@ class PipelineResult(TypedDict):
       "retrieved": 3250,         # Retrieved document chunks tokens
       "question": 47,            # Current query tokens
       "total": 5014,             # Sum of all components
-      "limit": 16384,            # From MODEL_CONTEXT_WINDOW[GROQ_MODEL]
-      "percentage": 30.6         # (total / limit) * 100
+      "limit": 131072,            # From MODEL_CONTEXT_WINDOW[GROQ_MODEL]
+      "percentage": 3.8          # (total / limit) * 100
     }
   }
 }
@@ -90,7 +90,7 @@ context_usage = {
 ```python
 # Precomputed token-to-character ratios per model
 TOKEN_RATIOS = {
-    "openai/gpt-oss-20b": 0.25,  # ~4 chars per token, verify against provider docs
+    "qwen/qwen3.8-27b": 0.25,  # ~4 chars per token, verify against provider docs
 }
 
 def estimate_component_tokens(text: str, model: str) -> int:
@@ -111,7 +111,7 @@ Create a `ContextMeter` React component with the following features:
 
 **UI Integration**:
 - Primary location: Dashboard sidebar/DevPanel expansion
-- Show model limit from backend: `Model: openai/gpt-oss-20b (16K context)`
+- Show model limit from backend: `Model: qwen/qwen3.8-27b (131K context)`
 - Compact view option for chat header area
 
 **Empty/Unknown States**:
@@ -134,7 +134,7 @@ Create a `ContextMeter` React component with the following features:
 const contextUsage = props.usage?.context;
 const percentage = contextUsage?.percentage || 0;
 const totalTokens = contextUsage?.total || 0;
-const limitTokens = contextUsage?.limit || 16384;
+const limitTokens = contextUsage?.limit || 131072;
 const breakdown = {
   system_prompt: contextUsage?.system_prompt || 0,
   history: contextUsage?.history || 0,
@@ -202,7 +202,7 @@ export function buildChatHistory(
 POST /api/chat/compact
 {
   "messages": [...],           # Original message array
-  "model": "openai/gpt-oss-20b",
+  "model": "qwen/qwen3.8-27b",
   "preserve_last_n": 3,        # Recent turns to keep verbatim
   "max_summary_tokens": 500    # Target summary length
 }

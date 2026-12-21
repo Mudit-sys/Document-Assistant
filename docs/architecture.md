@@ -158,7 +158,7 @@ The React frontend stores chat sessions (`id`, `name`, `messages`) in browser `l
 
 ## Configuration
 
-Settings live in `app/config.py` (`python-dotenv` loads `.env`). Key environment variables: `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `FRONTEND_ORIGINS`, `RATE_LIMIT_ENABLED` (default false), `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_MAX_KEYS`, `RATE_LIMIT_IDLE_TTL_S`, `DEMO_MODE` (default false), `MAX_UPLOAD_MB`, `MAX_QUERY_CHARS`, `MAX_CHAT_HISTORY_CHARS`, `RETRIEVAL_TOP_N`, `RERANK_FINAL_K`, `AGENT_MAX_RETRIEVAL`, `AGENT_MAX_GENERATION`, `AGENT_TOTAL_TIMEOUT_S`, `MIN_RELEVANT_CHUNKS`, `RENDER`, and `LOG_LEVEL`. Fixed model choices are FastEmbed `BAAI/bge-small-en-v1.5` for embeddings and `cross-encoder/ms-marco-MiniLM-L-6-v2` for reranking; `CORPUS_DIR` is the fixed `research-papers/` path.
+Settings live in `app/config.py` (`python-dotenv` loads `.env`). Key environment variables: `GROQ_API_KEY`, `GROQ_MODEL` (default `qwen/qwen3.8-27b`), `FRONTEND_ORIGINS`, `RATE_LIMIT_ENABLED` (default false), `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_MAX_KEYS`, `RATE_LIMIT_IDLE_TTL_S`, `DEMO_MODE` (default false), `MAX_UPLOAD_MB`, `MAX_QUERY_CHARS`, `MAX_CHAT_HISTORY_CHARS`, `RETRIEVAL_TOP_N`, `RERANK_FINAL_K`, `AGENT_MAX_RETRIEVAL`, `AGENT_MAX_GENERATION`, `AGENT_TOTAL_TIMEOUT_S`, `MIN_RELEVANT_CHUNKS`, `RENDER`, and `LOG_LEVEL`. Fixed model choices are FastEmbed `BAAI/bge-small-en-v1.5` for embeddings and `cross-encoder/ms-marco-MiniLM-L-6-v2` for reranking; `CORPUS_DIR` is the fixed `research-papers/` path.
 
 ## Deployment Shape
 

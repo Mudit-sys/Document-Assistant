@@ -24,7 +24,7 @@ It is a small FastAPI + React application for asking questions over a bundled re
 - **FAISS:** local vector index.
 - **BM25 (`rank_bm25`):** sparse keyword retrieval over the JSONL docstore.
 - **Cross-encoder reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2` via `sentence-transformers`.
-- **Groq (`langchain-groq`):** chat generation; default model `openai/gpt-oss-20b`.
+- **Groq (`langchain-groq`):** chat generation; default model `qwen/qwen3.8-27b`.
 
 **Frontend:**
 
@@ -43,7 +43,7 @@ Requires Python 3.11+ and Node.js (for the frontend).
 export GROQ_API_KEY="your-groq-key"
 
 # Optional: override the default chat model
-export GROQ_MODEL="openai/gpt-oss-20b"
+export GROQ_MODEL="qwen/qwen3.8-27b"
 
 # Install all backend dependencies (includes langgraph, rank_bm25, fastembed, etc.)
 pip install -r requirements.txt
@@ -139,7 +139,7 @@ All settings are read once by `app/config.py` at process start. Rate limiting is
 | Variable | Default | Purpose |
 |---|---|---|
 | `GROQ_API_KEY` | required | Chat generation, grading, groundedness checks, summaries, titles, vision, and scrape guard |
-| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq chat model name |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq chat model name |
 | `FRONTEND_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS allowlist |
 | `RATE_LIMIT_ENABLED` | `false` | Enable per-IP token-bucket rate limiting (`true`, `1`, `yes`, `on`) |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP bucket capacity/refill rate when rate limiting is enabled |
