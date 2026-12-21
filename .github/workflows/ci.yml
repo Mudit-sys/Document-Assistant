@@ -31,7 +31,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run Pytest
-        run: pytest tests/
+        run: python -m pytest tests/
 
   frontend:
     runs-on: ubuntu-latest
