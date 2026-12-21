@@ -15,3 +15,9 @@ dataset
 .pytest_cache
 .mypy_cache
 .ruff_cache
+tests
+e2e
+test-results
+playwright-report
+docs
+**/*.md
