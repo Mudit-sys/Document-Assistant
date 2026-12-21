@@ -318,6 +318,11 @@ const Dashboard = () => {
     const rawText = overrideText || input.trim();
     if (!rawText) return;
 
+    // Prevent multiple requests while any request/ingestion is active
+    if (loading || chatLoading || uploading) {
+      return;
+    }
+
     // Abort any ongoing request before starting a new one
     abortCurrentRequest();
 
@@ -386,11 +391,15 @@ const Dashboard = () => {
     };
     appendMessageToSession(requestSessionId, userMessage);
     if (!overrideText) setInput("");
-    // Set chatLoading state for cancellable chat request
+
+    // Set all loading states for this chat request
+    setLoading(true);
+    setLoadingSessionId(requestSessionId);
     setChatLoading(true);
 
-    // Create new AbortController for this request
-    abortControllerRef.current = new AbortController();
+    // Create request-local AbortController
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     if (sessionMessages.length === 1) {
       fetch(`${API_BASE}/api/title`, {
@@ -422,7 +431,7 @@ const Dashboard = () => {
           mode: mode,
           allow_web_fallback: allowWebFallback,
         }),
-        signal: abortControllerRef.current.signal,
+        signal: controller.signal,
       });
 
       const data = await res.json();
@@ -457,11 +466,11 @@ const Dashboard = () => {
         appendMessageToSession(requestSessionId, errorMessage);
       }
     } finally {
-      // Always reset chatLoading
+      // Always reset chatLoading for this specific request
       setChatLoading(false);
 
-      // Only reset other state if this is still the active request
-      if (abortControllerRef.current?.signal.aborted === false) {
+      // Only reset state and clear abortControllerRef if this is still the active request
+      if (abortControllerRef.current === controller) {
         setLoading(false);
         setLoadingSessionId(null);
         abortControllerRef.current = null;

@@ -57,6 +57,42 @@ test("stop aborts an in-flight chat without appending an answer", async ({ page 
   await expect(page.locator(".message-bubble.assistant").last()).not.toContainText("API Error");
 });
 
+test("pending chat blocks a second send until its first request is stopped", async ({ page }) => {
+  const requests = await mockBackend(page, { holdChat: true });
+  await openApp(page);
+  const sendButton = page.getByRole("button", { name: "Send", exact: true });
+  const stop = page.getByRole("button", { name: /stop/i }).last();
+  const aborted = page.waitForEvent("requestfailed", {
+    predicate: (request) =>
+      new URL(request.url()).pathname === "/api/chat" &&
+      request.failure()?.errorText === "net::ERR_ABORTED",
+  });
+
+  await send(page, "Hold the first request");
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.locator(".loading-indicator")).toBeVisible();
+  await expect(sendButton).toBeDisabled();
+  await expect(stop).toBeVisible();
+
+  const composer = page.getByRole("textbox");
+  await composer.fill("This must not start a second request");
+  await composer.press("Enter");
+  await sendButton.click({ force: true });
+  await page.waitForTimeout(100);
+  expect(requests).toHaveLength(1);
+  await expect(page.locator(".message-bubble.user")).toHaveCount(1);
+
+  await stop.click();
+  expect((await aborted).failure()?.errorText).toBe("net::ERR_ABORTED");
+  await expect(page.locator(".loading-indicator")).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+  await expect(composer).toBeEnabled();
+  await expect(composer).toHaveValue("This must not start a second request");
+  await expect(page.locator(".message-bubble.assistant")).toHaveCount(1);
+  await expect(page.locator(".message-bubble.assistant").last()).not.toContainText("DermFuse");
+  await expect(page.locator(".message-bubble.assistant").last()).not.toContainText("API Error");
+});
+
 test("non-cancellable vision work does not show Stop and recovers after completion", async ({ page }) => {
   await mockBackend(page);
   let releaseVision;
