@@ -26,9 +26,19 @@ const Sidebar = ({
   isSidebarOpen,
   setIsSidebarOpen,
   theme,
-  toggleTheme
+  toggleTheme,
+  llmConfig,
+  llmProvider,
+  llmModel,
+  llmStatus,
+  onLlmProviderChange,
+  onLlmModelChange
 }) => {
   const [showSettings, setShowSettings] = useState(false);
+
+  const selectedLlmProvider = llmConfig?.providers?.find(
+    (provider) => provider.id === llmProvider,
+  );
 
   // Close sidebar on backdrop click and Escape key
   const handleBackdropClick = (e) => {
@@ -192,6 +202,53 @@ const Sidebar = ({
                   </>
                 )}
               </button>
+              <div className="llm-settings">
+                <label className="llm-setting">
+                  <span>LLM provider</span>
+                  <select
+                    className="lang-select"
+                    aria-label="LLM provider"
+                    value={llmProvider}
+                    onChange={(event) => onLlmProviderChange(event.target.value)}
+                    disabled={!llmConfig}
+                  >
+                    {!llmConfig && <option value="">Unavailable</option>}
+                    {llmConfig?.providers?.map((provider) => (
+                      <option
+                        key={provider.id}
+                        value={provider.id}
+                        disabled={!provider.configured}
+                      >
+                        {provider.label}
+                        {!provider.configured ? " (API key required)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="llm-setting">
+                  <span>LLM model</span>
+                  <select
+                    className="lang-select"
+                    aria-label="LLM model"
+                    value={llmModel}
+                    onChange={(event) => onLlmModelChange(event.target.value)}
+                    disabled={!llmConfig || !selectedLlmProvider?.configured}
+                  >
+                    {!llmConfig && <option value="">Unavailable</option>}
+                    {selectedLlmProvider?.models?.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p
+                  className={`llm-status ${llmStatus?.type || "idle"}`}
+                  role="status"
+                >
+                  {llmStatus?.message || "LLM settings unavailable."}
+                </p>
+              </div>
               <select
                 className="lang-select"
                 value={targetLanguage}

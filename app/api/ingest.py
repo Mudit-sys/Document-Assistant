@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from app.config import DATASET_DIR, DB_PATH, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB
 from app.demo import demo_mode
 from app.ingestion.index import add_to_store, create_store, load_docstore
+from app.llm import get_selected_provider_key_env, is_selected_provider_configured
 from app.pipelines.naive import create_rag_chain
 from app.rate_limit import enforce_rate_limit
 from app.retrieval.scope import normalize_chat_id
@@ -262,10 +263,11 @@ async def scrape_website(
 ):
     chat_id = _normalize_chat_id_or_422(chat_id)
 
-    if not os.getenv("GROQ_API_KEY"):
+    if not is_selected_provider_configured():
+        key_env = get_selected_provider_key_env()
         raise HTTPException(
             status_code=503,
-            detail="GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
+            detail=f"{key_env} is not configured on the backend. Add it to the backend .env file and restart the server before ingesting websites.",
         )
     brain.ensure_loaded()
     validate_url(link)

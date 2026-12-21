@@ -6,7 +6,6 @@ inside the chain (follow-up suggestions, `sources` shaping) are handled here
 for every mode.
 """
 
-import os
 import time
 from typing import Literal
 
@@ -14,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app import config, telemetry
+from app.llm import get_selected_provider_key_env, is_selected_provider_configured
 from app.pipelines import advanced, naive
 from app.pipelines.agentic import pipeline as agentic_pipeline
 from app.pipelines.base import PipelineRequest
@@ -171,8 +171,9 @@ async def chat_endpoint(request: ChatRequest):
             )
 
         if not brain.rag_chain:
-            if not os.getenv("GROQ_API_KEY"):
-                detail = "GROQ_API_KEY is not configured on the backend. Add it to the backend .env file and restart the server."
+            if not is_selected_provider_configured():
+                key_env = get_selected_provider_key_env()
+                detail = f"{key_env} is not configured on the backend. Add it to the backend .env file and restart the server."
             else:
                 detail = "No document or website has been ingested into the AI brain yet. Paste a website URL, upload a PDF, or add a YouTube link first."
             raise HTTPException(status_code=503, detail=detail)

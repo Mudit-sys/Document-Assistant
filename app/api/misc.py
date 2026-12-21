@@ -3,12 +3,13 @@
 import os
 import time
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import config
 from app.rate_limit import enforce_rate_limit
 from app.state import brain
+from app import llm
 
 router = APIRouter()
 
@@ -17,6 +18,26 @@ START_TIME = time.time()
 
 class TitleRequest(BaseModel):
     query: str
+
+
+class LLMConfigRequest(BaseModel):
+    provider: str
+    model: str
+
+
+@router.get("/api/config")
+async def get_llm_config():
+    return llm.get_llm_config()
+
+
+@router.post("/api/config/llm", dependencies=[Depends(enforce_rate_limit)])
+async def update_llm_config(request: LLMConfigRequest):
+    try:
+        return llm.set_selected_llm(request.provider, request.model)
+    except llm.ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/api/metrics")
@@ -38,7 +59,7 @@ async def get_metrics():
         "uptime": uptime_seconds,
         "vectors": vec_count,
         "pdfs": pdf_count,
-        "model": config.GROQ_MODEL
+        "model": llm.get_selected_model()
     }
 
 

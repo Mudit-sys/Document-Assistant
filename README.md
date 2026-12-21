@@ -39,11 +39,17 @@ Requires Python 3.11+ and Node.js (for the frontend).
 ### 1. Initialize the Python backend
 
 ```bash
-# Required: your Groq API key
+# Required for Groq models; alternatively configure NVIDIA_API_KEY for NVIDIA NIM
 export GROQ_API_KEY="your-groq-key"
 
 # Optional: override the default chat model
 export GROQ_MODEL="qwen/qwen3.8-27b"
+
+# Optional: choose the startup provider (groq or nvidia)
+export LLM_PROVIDER="groq"
+
+# Required only when using NVIDIA NIM models
+export NVIDIA_API_KEY="nvapi-your-nvidia-key"
 
 # Install all backend dependencies (includes langgraph, rank_bm25, fastembed, etc.)
 pip install -r requirements.txt
@@ -138,8 +144,12 @@ All settings are read once by `app/config.py` at process start. Rate limiting is
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | required | Chat generation, grading, groundedness checks, summaries, titles, vision, and scrape guard |
+| `GROQ_API_KEY` | required for Groq | Groq chat generation, grading, groundedness checks, summaries, titles, vision, and scrape guard |
 | `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq chat model name |
+| `LLM_PROVIDER` | `groq` | Startup chat provider (`groq` or `nvidia`) |
+| `NVIDIA_API_KEY` | required for NVIDIA | NVIDIA NIM API key; never sent to the browser |
+| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA NIM endpoint |
+| `NVIDIA_MODEL` | `nvidia/nemotron-3-super-120b-a12b` | Default NVIDIA NIM chat model |
 | `FRONTEND_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS allowlist |
 | `RATE_LIMIT_ENABLED` | `false` | Enable per-IP token-bucket rate limiting (`true`, `1`, `yes`, `on`) |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Per-IP bucket capacity/refill rate when rate limiting is enabled |
@@ -158,6 +168,17 @@ All settings are read once by `app/config.py` at process start. Rate limiting is
 | `RENDER` | unset | Skips PDF auto-summary to save memory on Render |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `VITE_API_URL` | `http://localhost:8080` | Frontend API base URL (build-time Vite variable) |
+
+### Switching LLM providers from the app
+
+Open **Settings → LLM provider** and choose **Groq** or **NVIDIA NIM**, then pick a model. The selection is stored in the browser and applied to the backend for subsequent requests. Providers without a configured API key are disabled.
+
+API keys are read only by the backend and are never stored in the browser:
+
+- **Groq:** set `GROQ_API_KEY` in the repo-root `.env` file.
+- **NVIDIA NIM:** create a key at [build.nvidia.com](https://build.nvidia.com/), then add `NVIDIA_API_KEY=nvapi-...` to the repo-root `.env` file and restart the backend. The default NVIDIA model is `nvidia/nemotron-3-super-120b-a12b`; `NVIDIA_MODEL` can override it.
+
+For Azure Container Apps, add the key as a secret and reference it as `NVIDIA_API_KEY` on the `rag-backend` app, then restart/update the revision.
 
 `CORPUS_DIR` is a fixed config constant in `app/config.py` pointing at `<repo>/research-papers`; it is not an environment variable. Embedding model `BAAI/bge-small-en-v1.5` and reranker model `cross-encoder/ms-marco-MiniLM-L-6-v2` are also fixed in config.
 

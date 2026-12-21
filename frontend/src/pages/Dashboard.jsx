@@ -15,6 +15,72 @@ import {
 
 const SESSIONS_KEY = "rag_guest_sessions";
 const LEGACY_SESSIONS_KEY = "rag_chat_sessions";
+const LLM_PROVIDER_KEY = "rag_llm_provider";
+const LLM_MODEL_KEY = "rag_llm_model";
+
+const readStoredLlmSelection = () => {
+  try {
+    return {
+      provider: localStorage.getItem(LLM_PROVIDER_KEY),
+      model: localStorage.getItem(LLM_MODEL_KEY),
+    };
+  } catch {
+    return { provider: null, model: null };
+  }
+};
+
+const persistLlmSelection = (provider, model) => {
+  try {
+    localStorage.setItem(LLM_PROVIDER_KEY, provider);
+    localStorage.setItem(LLM_MODEL_KEY, model);
+  } catch {
+    // Storage may be full or blocked; keep the active selection in memory.
+  }
+};
+
+const clearStoredLlmSelection = () => {
+  try {
+    localStorage.removeItem(LLM_PROVIDER_KEY);
+    localStorage.removeItem(LLM_MODEL_KEY);
+  } catch {
+    // Ignore blocked storage.
+  }
+};
+
+const requestLlmConfig = async () => {
+  const res = await fetch(`${API_BASE}/api/config`);
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || !Array.isArray(data.providers)) {
+    throw new Error("Could not load LLM config.");
+  }
+  return data;
+};
+
+const postLlmConfig = async (provider, model) => {
+  const res = await fetch(`${API_BASE}/api/config/llm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, model }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const error = new Error("Could not update LLM config.");
+    error.status = res.status;
+    throw error;
+  }
+  if (!data || !Array.isArray(data.providers)) {
+    throw new Error("Invalid LLM config response.");
+  }
+  return data;
+};
+
+const llmUpdateErrorMessage = (error) => {
+  if (error?.status === 400) return "Invalid LLM provider or model.";
+  if (error?.status === 409) {
+    return "That provider needs an API key before it can be used.";
+  }
+  return "Could not update LLM settings. Check the server and try again.";
+};
 
 const parseStoredSessions = (raw) => {
   if (!raw) return [];
@@ -84,6 +150,10 @@ const Dashboard = () => {
     pdfs: 0,
     model: "loading...",
   });
+  const [llmConfig, setLlmConfig] = useState(null);
+  const [llmProvider, setLlmProvider] = useState("");
+  const [llmModel, setLlmModel] = useState("");
+  const [llmStatus, setLlmStatus] = useState({ type: "idle", message: "" });
   const [showDevPanel, setShowDevPanel] = useState(false);
 
   // Theme state
@@ -210,6 +280,129 @@ const Dashboard = () => {
       // Storage may be full or blocked; keep in-memory sessions working.
     }
   }, [sessions, sessionsReady]);
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    const loadLlmConfig = async () => {
+      setLlmStatus({ type: "loading", message: "Loading LLM settings…" });
+
+      let config;
+      try {
+        config = await requestLlmConfig();
+      } catch {
+        if (isCurrent) {
+          setLlmStatus({
+            type: "error",
+            message: "LLM settings are unavailable.",
+          });
+        }
+        return;
+      }
+      if (!isCurrent) return;
+
+      const saved = readStoredLlmSelection();
+      const savedProviderConfig = config.providers.find(
+        (provider) => provider.id === saved.provider,
+      );
+      const savedIsValid = Boolean(
+        saved.provider &&
+          saved.model &&
+          savedProviderConfig?.configured &&
+          savedProviderConfig.models?.some(
+            (model) => model.id === saved.model,
+          ),
+      );
+
+      if (!savedIsValid) {
+        clearStoredLlmSelection();
+        setLlmConfig(config);
+        setLlmProvider(config.provider);
+        setLlmModel(config.model);
+        setLlmStatus({ type: "success", message: "LLM settings loaded." });
+        return;
+      }
+
+      if (
+        saved.provider === config.provider &&
+        saved.model === config.model
+      ) {
+        setLlmConfig(config);
+        setLlmProvider(config.provider);
+        setLlmModel(config.model);
+        setLlmStatus({ type: "success", message: "LLM settings loaded." });
+        return;
+      }
+
+      setLlmStatus({
+        type: "saving",
+        message: "Applying saved LLM settings…",
+      });
+      try {
+        const applied = await postLlmConfig(saved.provider, saved.model);
+        if (!isCurrent) return;
+        setLlmConfig(applied);
+        setLlmProvider(applied.provider);
+        setLlmModel(applied.model);
+        persistLlmSelection(applied.provider, applied.model);
+        setLlmStatus({ type: "success", message: "LLM settings updated." });
+      } catch {
+        if (!isCurrent) return;
+        clearStoredLlmSelection();
+        setLlmConfig(config);
+        setLlmProvider(config.provider);
+        setLlmModel(config.model);
+        setLlmStatus({
+          type: "error",
+          message:
+            "Saved LLM selection could not be applied. Using server defaults.",
+        });
+      }
+    };
+
+    loadLlmConfig();
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  const applyLlmSelection = async (provider, model) => {
+    if (!llmConfig) return;
+    setLlmStatus({ type: "saving", message: "Updating LLM settings…" });
+    try {
+      const applied = await postLlmConfig(provider, model);
+      setLlmConfig(applied);
+      setLlmProvider(applied.provider);
+      setLlmModel(applied.model);
+      persistLlmSelection(applied.provider, applied.model);
+      setLlmStatus({ type: "success", message: "LLM settings updated." });
+    } catch (error) {
+      setLlmProvider(llmConfig.provider);
+      setLlmModel(llmConfig.model);
+      setLlmStatus({
+        type: "error",
+        message: llmUpdateErrorMessage(error),
+      });
+    }
+  };
+
+  const handleLlmProviderChange = (provider) => {
+    if (!llmConfig) return;
+    const providerConfig = llmConfig.providers.find(
+      (candidate) => candidate.id === provider,
+    );
+    if (!providerConfig?.configured || !providerConfig.models?.length) return;
+    const nextModel = providerConfig.models[0].id;
+    setLlmProvider(provider);
+    setLlmModel(nextModel);
+    applyLlmSelection(provider, nextModel);
+  };
+
+  const handleLlmModelChange = (model) => {
+    if (!llmProvider) return;
+    setLlmModel(model);
+    applyLlmSelection(llmProvider, model);
+  };
 
   useEffect(() => {
     const pollMetrics = async () => {
@@ -514,6 +707,12 @@ const Dashboard = () => {
         setIsSidebarOpen={setIsSidebarOpen}
         theme={theme}
         toggleTheme={toggleTheme}
+        llmConfig={llmConfig}
+        llmProvider={llmProvider}
+        llmModel={llmModel}
+        llmStatus={llmStatus}
+        onLlmProviderChange={handleLlmProviderChange}
+        onLlmModelChange={handleLlmModelChange}
       />
 
       <DevPanel

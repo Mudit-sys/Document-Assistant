@@ -4,7 +4,6 @@ Dense top-k retrieval + stuffed prompt + generation. This is the historical
 qa_chain behavior behind the uniform PipelineResult contract.
 """
 
-import os
 import time
 from operator import itemgetter
 
@@ -14,7 +13,11 @@ from langchain_core.prompts import PromptTemplate
 from langchain_core.runnables import RunnableParallel, RunnablePassthrough
 
 from app import config
-from app.llm import get_embeddings, get_llm
+from app.llm import (
+    get_embeddings,
+    get_llm,
+    is_selected_provider_configured,
+)
 from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
 from app.retrieval.scope import normalize_optional_chat_id
 from app.suggestions import split_raw_answer
@@ -56,7 +59,7 @@ def create_rag_chain(vector_store, chat_id: str | None = None):
     The retriever is always scope-filtered. Omitting chat_id (None) yields a
     global-only chain, so the shared brain.rag_chain is safe for direct calls.
     """
-    if not os.getenv("GROQ_API_KEY"):
+    if not is_selected_provider_configured():
         return None
 
     from app.retrieval.scope import is_chunk_visible

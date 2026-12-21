@@ -9,6 +9,7 @@ langchain-text-splitters
 fastembed==0.9.0
 langchain-groq
 groq
+langchain-nvidia-ai-endpoints
 faiss-cpu
 PyMuPDF
 ddgs

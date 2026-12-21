@@ -478,6 +478,40 @@ body {
   color: var(--text-primary);
 }
 
+.llm-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.llm-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.llm-setting .lang-select {
+  width: 100%;
+}
+
+.llm-status {
+  margin: 0;
+  min-height: 1em;
+  color: var(--text-tertiary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.llm-status.error {
+  color: #dc2626;
+}
+
+.llm-status.success {
+  color: var(--text-secondary);
+}
+
 .lang-select {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
