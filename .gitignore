@@ -7,4 +7,8 @@ __pycache__/
 node_modules/
 graphify-out/
 .graphify_python
+playwright-report/
+test-results/
+blob-report/
+.playwright/
 

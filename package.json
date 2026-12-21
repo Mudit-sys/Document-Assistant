@@ -1,6 +1,14 @@
 {
+  "scripts": {
+    "test:e2e": "playwright test --project=ui",
+    "test:e2e:ui": "playwright test --project=ui",
+    "test:e2e:integration": "playwright test --project=integration"
+  },
   "dependencies": {
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }
