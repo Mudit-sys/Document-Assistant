@@ -288,66 +288,14 @@ PDF chat/ingestion requests require a non-blank `chat_id` of at most 100 charact
 
 Stopping a request aborts the browser's wait and response rendering; it does not guarantee that an already-running backend LLM call stops consuming provider resources. Chat responses are request/response calls with a local typewriter animation, not token streaming.
 
-## Testing and verification
-
-### Backend tests
-
-```bash
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
-```
-
-The suite covers API behavior, pipelines, scoping, ingestion, retrieval, caching, rate/upload limits, telemetry, and agentic graph behavior with mocks/fakes.
-
-### Frontend checks
+## Frontend production build
 
 From `frontend/`:
 
 ```bash
-node --test src/utils/chatHistory.test.js
-npm run lint
 npm run build
-```
-
-Preview a production build with:
-
-```bash
 npm run preview
 ```
-
-### Playwright UI tests
-
-From the repository root:
-
-```bash
-npm install
-npx playwright install chromium
-npm run test:e2e:ui
-```
-
-`npm run test:e2e` is an alias for the UI project. These tests start Vite on port 5173 and mock backend API calls, so they do not need the Python server. Coverage includes chat isolation, all mode selections, stop behavior, responsive layout, settings, PDF viewer controls, and scroll/jump-to-bottom behavior.
-
-List all UI and integration tests without running them:
-
-```bash
-npx playwright test --list
-```
-
-### Playwright integration test
-
-```bash
-# macOS / Linux
-export E2E_PDF_PATH=/path/to/DermFuse-Report.pdf
-npm run test:e2e:integration
-```
-
-```powershell
-# Windows PowerShell
-$env:E2E_PDF_PATH = "C:\path\to\DermFuse-Report.pdf"
-npm run test:e2e:integration
-```
-
-This starts the real API on port 8080 and Vite on port 5174. It requires a Python environment, `GROQ_API_KEY`, and a readable DermFuse report at `E2E_PDF_PATH`. The default path is `C:\Users\mudit\Downloads\DermFuse-Report (1).pdf`, and the test is skipped if that file is absent. Set `E2E_PYTHON` if Playwright should use a Python executable other than `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python`. The backend wrapper uses disposable storage outside the repository, not your real `faiss_index/`.
 
 ## Project structure
 
@@ -362,6 +310,7 @@ This starts the real API on port 8080 and Vite on port 5174. It requires a Pytho
 │   ├── retrieval/           # dense, BM25, RRF, reranking, chat scope
 │   └── ingestion/           # FAISS/JSONL persistence and chunk metadata
 ├── frontend/
+│   ├── public/              # Favicon
 │   ├── src/pages/           # Dashboard orchestration
 │   ├── src/components/      # Chat, composer, sidebar, citations, viewer, etc.
 │   ├── src/utils/           # Browser history/session helpers
@@ -369,15 +318,18 @@ This starts the real API on port 8080 and Vite on port 5174. It requires a Pytho
 ├── research-papers/         # Sample/global PDF corpus
 ├── faiss_index/             # Persisted vector index and JSONL docstore
 ├── scripts/ingest_corpus.py # Offline corpus rebuild CLI
-├── tests/                   # pytest backend/retrieval/agent/ingestion tests
-├── e2e/                     # Playwright UI and real integration tests
-├── docs/                    # Additional design/architecture notes
 ├── Dockerfile               # API-only Python 3.11 image
 ├── Procfile                 # Single-worker Uvicorn deployment
-└── package.json             # Root Playwright test scripts
+├── LaunchAssistant.bat      # Windows launcher for backend + frontend
+├── ingest.py                # PDF loading and chunking helpers
+├── vector_store.py          # Vector-store helper for the corpus rebuild CLI
+├── server.py                # Compatibility Uvicorn entrypoint
+├── pre_download.py          # Pre-downloads embedding/reranker models for Docker
+├── requirements.txt         # Backend Python dependencies
+└── README.md
 ```
 
-Root `app.py` is a legacy Streamlit UI, not the main FastAPI/React application. Root `server.py`, `qa_chain.py`, `shared_resources.py`, and `vector_store.py` provide compatibility or standalone ingestion helpers.
+Root `ingest.py` and `vector_store.py` support PDF ingestion and the corpus rebuild CLI; `server.py` is a compatibility entrypoint for running the FastAPI app.
 
 ## Docker
 
