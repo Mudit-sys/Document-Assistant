@@ -145,7 +145,7 @@ const ChatHeader = ({
 
   return (
     <header className="chat-header">
-      <h1>Paper Assistant</h1>
+      <h1>Document Assistant</h1>
 
       <div className="action-bar header-tools">
         <select

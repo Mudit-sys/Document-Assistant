@@ -77,7 +77,7 @@ const Sidebar = ({
       )}
       <aside className={`chat-history-sidebar ${isSidebarOpen ? "open" : ""}`}>
         <div className="sidebar-header">
-          <h2 className="brand-title">Paper Assistant</h2>
+          <h2 className="brand-title">Document Assistant</h2>
           <div style={{ display: "flex", gap: "8px" }}>
             <button
               className="theme-toggle"
