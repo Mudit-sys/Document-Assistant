@@ -1,0 +1,71 @@
+{
+  "name": "baseline",
+  "base_commit": "085e578",
+  "created_utc": "2026-12-23T14:50:34+00:00",
+  "corpus_dir": "research-papers",
+  "index_dir": ".eval/indexes/baseline",
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "chunking": {
+    "chunk_size": 1000,
+    "chunk_overlap": 200
+  },
+  "total_pages": 95,
+  "chunk_count": 625,
+  "sources": [
+    {
+      "file": "GraphRAG_2025.pdf",
+      "pages": 26,
+      "chunks": 235,
+      "bytes": 1544553,
+      "sha256": "f3875a5ede83c9816de8c79ec5d2bb2469d3c37319d664ed393c295dfa6ec7ad"
+    },
+    {
+      "file": "RAG_Evaluation_2025.pdf",
+      "pages": 18,
+      "chunks": 122,
+      "bytes": 6488146,
+      "sha256": "8d06049a175f650f5ded3d84f4c641d3ffcfe6ddeec6992b56d4665e97a278b8"
+    },
+    {
+      "file": "RAG_Lewis_2020.pdf",
+      "pages": 19,
+      "chunks": 92,
+      "bytes": 885323,
+      "sha256": "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233"
+    },
+    {
+      "file": "RAG_Survey_2025.pdf",
+      "pages": 32,
+      "chunks": 176,
+      "bytes": 2369183,
+      "sha256": "a85e25a72c29602a881174cf0689ddca6cc0368367f1d8db095f4452916e27fa"
+    }
+  ],
+  "load_migration": {
+    "loaded_via": "app.state.brain.ensure_loaded (from app.state import brain)",
+    "db_path": ".eval/indexes/baseline",
+    "chat_id_after": "None (global)",
+    "backup": "chunks.jsonl.pre-scope.bak",
+    "chat_ids_in_docstore": [
+      "None"
+    ]
+  },
+  "files": {
+    "chunks.jsonl": {
+      "sha256": "a336eaaf98b249387de260531e052d71e91a4e639a2b847eb8b2cd9d56f88308",
+      "bytes": 1243452
+    },
+    "chunks.jsonl.pre-scope.bak": {
+      "sha256": "25e0468457ba002b13e3bb30fc3f38b996c9beb6badd82fcc5334a87ed560e15",
+      "bytes": 1232827
+    },
+    "index.faiss": {
+      "sha256": "d59ded92631325237bb51039f7d836b68745cb1899612c53b88a5534a92c2965",
+      "bytes": 960045
+    },
+    "index.pkl": {
+      "sha256": "0d23fa99efd2410300d5208e61a3fe15204942fb384bb931331340fcab0cf483",
+      "bytes": 753756
+    }
+  }
+}
