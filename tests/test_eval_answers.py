@@ -114,6 +114,25 @@ def test_run_question_records_attempts_errors_and_wall_latency():
     assert total_wall_ms >= sum(item["wall_latency_ms"] for item in attempts) * 0.9
 
 
+def test_build_row_ignores_transient_attempt_failures_after_success():
+    row = answers.build_row(
+        _question(),
+        "advanced",
+        _result(),
+        [
+            _attempt(flags=["error"], error="RateLimitError: transient"),
+            _attempt(flags=[]),
+        ],
+        25.0,
+        provider="groq",
+        model="test-model",
+    )
+
+    assert row["system_error"] is False
+    assert row["system_error_flags"] == []
+    assert row["errors"] == ["RateLimitError: transient"]
+
+
 def test_build_row_captures_full_context_citations_and_errors():
     row = answers.build_row(
         _question(),

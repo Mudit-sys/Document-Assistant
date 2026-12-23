@@ -598,13 +598,11 @@ def build_row(
     answer = result.get("answer", "") if result else ""
     markers, inline_citations, invalid_markers = parse_inline_markers(answer, context)
     qtype = _normalize_type(question.get("type"))
-    flags = sorted(
-        {
-            flag
-            for record in attempt_records
-            for flag in (record.get("system_error_flags") or [])
-        }
-    )
+    # Aggregate attempt history for diagnostics, but system_error reflects only
+    # the final attempt. A transient failure followed by a successful answer is
+    # a retry, not a failed question.
+    final_flags = list(attempt_records[-1].get("system_error_flags") or []) if attempt_records else ["error"]
+    flags = sorted(set(final_flags))
     errors = []
     for record in attempt_records:
         error = record.get("error")
