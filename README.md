@@ -342,6 +342,16 @@ docker run --rm -p 8080:8080 --env-file .env document-assistant
 
 The Dockerfile installs backend dependencies and pre-downloads the embedding/reranker models, then serves `app.main:app` on port 8080. Run the React frontend separately with Vite or your own static hosting. Container storage is ephemeral unless you mount persistent storage for `/app/faiss_index` (and `/app/dataset` if needed). The `Procfile` runs one Uvicorn worker and uses the host-provided `PORT`.
 
+## CI/CD
+
+`.github/workflows/ci-cd.yml` runs on pushes and pull requests to `main`, and on manual dispatch:
+
+1. **Backend checks:** install Python dependencies, compile all backend modules, and import `app.main`.
+2. **Frontend checks and build:** run `npm ci`, lint, production build, and upload `frontend/dist` as a workflow artifact.
+3. **Image publishing (main only):** after both checks pass, build the Docker image and push `rag-backend:v1` and `rag-backend:<commit-sha>` to Azure Container Registry.
+
+The image-publishing job uses the repository secrets `ACR_LOGIN_SERVER`, `ACR_USERNAME`, and `ACR_PASSWORD`. It publishes the deployable image; rollout on the hosting platform remains a separate deployment step.
+
 ## Limitations and caveats
 
 - **Answers can be wrong.** Retrieval, citations, and agentic groundedness checks reduce risk but do not guarantee factual correctness or complete source support. Always verify important claims against the cited material.
