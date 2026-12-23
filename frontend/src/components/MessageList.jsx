@@ -101,21 +101,7 @@ const MessageList = ({
                   onAnimationComplete={() => onMessageAnimationComplete(msg.id)}
                 />
               ) : (
-                <>
-                  {msg.image && (
-                    <img
-                      src={msg.image}
-                      alt="Upload"
-                      style={{
-                        maxWidth: "100%",
-                        borderRadius: "10px",
-                        display: "block",
-                        marginBottom: "10px",
-                      }}
-                    />
-                  )}
-                  <p style={{ whiteSpace: "pre-wrap" }}>{msg.text}</p>
-                </>
+                <p style={{ whiteSpace: "pre-wrap" }}>{msg.text}</p>
               )}
 
               {msg.role === "assistant" &&

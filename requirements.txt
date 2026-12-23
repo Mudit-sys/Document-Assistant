@@ -13,7 +13,6 @@ langchain-nvidia-ai-endpoints
 faiss-cpu
 PyMuPDF
 ddgs
-youtube-transcript-api
 beautifulsoup4
 python-dotenv
 sentence-transformers

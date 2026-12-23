@@ -1,4 +1,4 @@
-"""Document, YouTube, website ingestion and memory wipe endpoints."""
+"""Document and website ingestion, and memory wipe endpoints."""
 
 import os
 import shutil
@@ -183,56 +183,6 @@ async def upload_document(
             pass
 
         gc.collect()  # Force memory cleanup after heavy processing
-
-
-@router.post("/api/youtube", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])
-async def process_youtube(
-    link: str = Form(...),
-    chat_id: str | None = Form(..., min_length=1, max_length=100)
-):
-    chat_id = _normalize_chat_id_or_422(chat_id)
-
-    brain.ensure_loaded()
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-        from langchain_core.documents import Document
-        from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-        if "v=" in link:
-            video_id = link.split("v=")[1].split("&")[0]
-        elif "youtu.be/" in link:
-            video_id = link.split("youtu.be/")[1].split("?")[0]
-        else:
-            raise Exception("Invalid YouTube URL")
-
-        transcript = YouTubeTranscriptApi.get_transcript(video_id)
-        full_text = " ".join([t['text'] for t in transcript])
-
-        docs = [Document(
-            page_content=full_text,
-            metadata={
-                "source_file": f"YT Video (ID: {video_id})",
-                "page": "Transcript",
-                "chat_id": chat_id
-            }
-        )]
-
-        splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
-        splits = splitter.split_documents(docs)
-
-
-        if brain.vector_store:
-            add_to_store(brain.vector_store, splits, DB_PATH)
-        else:
-            brain.vector_store = _create_store_or_raise(splits)
-        _refresh_docstore()
-        brain.rag_chain = create_rag_chain(brain.vector_store, chat_id=None)
-
-        return {"success": True, "message": "YouTube Video dynamically vectorized and merged!"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/api/wipe", dependencies=[Depends(demo_mode), Depends(enforce_rate_limit)])

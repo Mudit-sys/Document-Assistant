@@ -27,7 +27,7 @@ const DevPanel = ({ showDevPanel, metrics, mode, lastMeta }) => {
           <strong>LLM calls:</strong> {lastMeta?.usage?.llm_calls ?? "—"}
         </li>
         <li>
-          <strong>LLM Grounding:</strong> RAG + YouTube
+          <strong>LLM Grounding:</strong> RAG + Web
         </li>
         <li>
           <strong>Web Fallback Agent:</strong> DuckDuckGo

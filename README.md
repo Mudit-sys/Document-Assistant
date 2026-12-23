@@ -1,6 +1,6 @@
 # Document Assistant
 
-A local-first, multi-source **Document Assistant** for chatting with PDFs, websites, and YouTube transcripts. It combines a FastAPI retrieval backend with a React/Vite browser UI, source citations, per-chat document scoping, and three RAG strategies.
+A local-first, multi-source **Document Assistant** for chatting with PDFs and websites. It combines a FastAPI retrieval backend with a React/Vite browser UI, source citations, per-chat document scoping, and three RAG strategies.
 
 The PDFs in `research-papers/` are **sample content**, not the product's boundary. They provide a ready-to-query starting corpus; you can add your own documents and web sources, or replace the bundled corpus entirely.
 
@@ -8,14 +8,13 @@ The PDFs in `research-papers/` are **sample content**, not the product's boundar
 
 ## Features
 
-- **Multiple ingestion paths:** attach PDFs, paste a website URL into chat, or use the YouTube button to request transcript indexing (subject to transcript/API availability; see the YouTube caveat below).
+- **Multiple ingestion paths:** attach PDFs or paste a website URL into chat.
 - **Three document RAG modes:** `naive` dense retrieval, `advanced` hybrid retrieval with reranking, and bounded `agentic` LangGraph retrieval with grading and groundedness checks.
 - **Explicit web search:** ask DuckDuckGo-backed questions without using the document index, or allow a fallback when document answering is insufficient.
 - **Citations and diagnostics:** responses include citations/sources, retrieval or agent traces, latency, and LLM-call/retry usage. Advanced and agentic prompts use `[C1]`-style markers; the UI exposes expandable citation and trace panels.
-- **Per-chat document scope:** private PDFs, pages, and transcripts are tagged with the active browser chat ID. The bundled corpus is shared globally.
+- **Per-chat document scope:** private PDFs and pages are tagged with the active browser chat ID. The bundled corpus is shared globally.
 - **Browser-local history:** chats, provider/model selection, and theme preference are stored in `localStorage`; no sign-in is required.
 - **Document workflow UI:** PDF attachment and in-browser preview, follow-up suggestions, Markdown answers, chat export, language selection, speech dictation/synthesis where supported, and a diagnostics panel.
-- **Optional chart/vision analysis:** upload an image through **Analyze Chart** to call Groq's vision API. This is separate from document indexing.
 - **Responsive generation UX:** stop an in-flight chat request, stop the typewriter animation to reveal the full answer, and use **Jump to bottom** after scrolling away from the latest message.
 - **Operational guardrails:** configurable PDF/query/history limits, optional per-IP rate limiting, and a read-only demo mode for document mutation endpoints.
 
@@ -24,10 +23,10 @@ The PDFs in `research-papers/` are **sample content**, not the product's boundar
 ```text
 React + Vite browser
   |  chats/settings in localStorage
-  |  PDF / URL / YouTube / image / question
+  |  PDF / URL / question
   v
 FastAPI (app.main)
-  |-- ingestion: PyMuPDF, BeautifulSoup, youtube-transcript-api
+  |-- ingestion: PyMuPDF, BeautifulSoup
   |       -> chunks + metadata -> FastEmbed -> FAISS + chunks.jsonl
   |
   |-- /api/chat
@@ -36,7 +35,7 @@ FastAPI (app.main)
   |     |-- agentic:  LangGraph analyze/rewrite/retrieve/grade/generate/check
   |     `-- web:      DuckDuckGo results -> LLM
   |
-  `-- optional web fallback and Groq vision
+  `-- optional web fallback
 ```
 
 | Layer | Technology and role |
@@ -47,7 +46,7 @@ FastAPI (app.main)
 | Vector/sparse retrieval | **FAISS** plus **BM25** (`rank_bm25`) over the JSONL docstore |
 | Fusion/reranking | Reciprocal-rank fusion (RRF), then `cross-encoder/ms-marco-MiniLM-L-6-v2` via `sentence-transformers` |
 | Generation | **Groq** via `langchain-groq`; optional **NVIDIA NIM** via `langchain-nvidia-ai-endpoints` |
-| Ingestion | PyMuPDF for PDFs, BeautifulSoup for HTML, `youtube-transcript-api` for transcripts, `ddgs` for DuckDuckGo |
+| Ingestion | PyMuPDF for PDFs, BeautifulSoup for HTML, `ddgs` for DuckDuckGo |
 | Frontend | **React 19**, **Vite 8**, React Router, React Markdown, custom CSS |
 | Persistence | FAISS files plus `faiss_index/chunks.jsonl` on the backend; browser `localStorage` for chats/settings |
 
@@ -160,7 +159,7 @@ The backend's default CORS allowlist contains `http://localhost:5173` and `http:
 ### 3. Add documents and chat
 
 1. Use the paperclip to attach a PDF and send it. The backend extracts text, indexes chunks, and normally returns a short executive summary.
-2. Paste an `http://` or `https://` URL into the composer to scrape and index a web page. For a transcript, use the dedicated **YouTube** button; typing a YouTube URL into the normal composer takes the website-scrape path.
+2. Paste an `http://` or `https://` URL into the composer to scrape and index a web page.
 3. Select **Naive RAG**, **Advanced RAG**, **Agentic RAG**, or **Explicit Internet Search**.
 4. Ask a question and inspect citations, agent/retrieval steps, and any unverified-answer warning.
 
@@ -195,7 +194,7 @@ python scripts/ingest_corpus.py \
 
 The script loads top-level `*.pdf` files, chunks them, embeds them, and writes `index.faiss`, `index.pkl`, and `chunks.jsonl`. Corpus chunk IDs are deterministic from source/page/text metadata, so identical rebuilds retain stable citation IDs.
 
-**Warning:** rebuilding into `faiss_index` replaces the index/docstore contents with the selected corpus. Back up the directory first if it also contains chat-scoped PDFs, websites, or transcripts. To restore only the bundled sample corpus, rerun the command above.
+**Warning:** rebuilding into `faiss_index` replaces the index/docstore contents with the selected corpus. Back up the directory first if it also contains chat-scoped PDFs or websites. To restore only the bundled sample corpus, rerun the command above.
 
 ## Configuration reference
 
@@ -205,7 +204,7 @@ Defaults below come from `app/config.py`; a local `.env` can override them. Most
 
 | Variable | Code default | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | unset | Groq generation, grading, summaries, titles, and vision. Required when using Groq (the code-default provider), and always for `/api/vision`. |
+| `GROQ_API_KEY` | unset | Groq generation, grading, summaries, and titles. Required when using Groq (the code-default provider). |
 | `GROQ_MODEL` | `qwen/qwen3.8-27b` | Startup Groq model when `LLM_PROVIDER=groq`. |
 | `LLM_PROVIDER` | `groq` | Startup provider: `groq` or `nvidia`. |
 | `NVIDIA_API_KEY` | unset | NVIDIA NIM credential; required only when using that provider. |
@@ -240,9 +239,9 @@ The embedding model, reranker model, and `research-papers/` corpus path are fixe
 | `RATE_LIMIT_PER_MINUTE` | `30` | Bucket capacity and per-minute refill rate. |
 | `RATE_LIMIT_MAX_KEYS` | `10000` | Maximum tracked client buckets before eviction. |
 | `RATE_LIMIT_IDLE_TTL_S` | `600` | Idle bucket expiry in seconds. |
-| `DEMO_MODE` | `false` | Returns 403 for upload, scrape, YouTube, and wipe operations. |
+| `DEMO_MODE` | `false` | Returns 403 for upload, scrape, and wipe operations. |
 
-When enabled, the limiter covers chat, ingestion, wipe, vision, title, and LLM-config endpoints. It is **process-local**, so multiple workers do not share buckets. Behind a reverse proxy, use Uvicorn's `--proxy-headers --forwarded-allow-ips <proxy-ip>` (or `FORWARDED_ALLOW_IPS`) only for trusted proxy addresses; otherwise the proxy address can become the rate-limit key.
+When enabled, the limiter covers chat, ingestion, wipe, title, and LLM-config endpoints. It is **process-local**, so multiple workers do not share buckets. Behind a reverse proxy, use Uvicorn's `--proxy-headers --forwarded-allow-ips <proxy-ip>` (or `FORWARDED_ALLOW_IPS`) only for trusted proxy addresses; otherwise the proxy address can become the rate-limit key.
 
 ## API overview
 
@@ -251,8 +250,6 @@ When enabled, the limiter covers chat, ingestion, wipe, vision, title, and LLM-c
 | `POST /api/chat` | JSON chat/RAG/web request. Returns answer, sources, citations, suggestions, trace, latency, usage, and resolved mode. |
 | `POST /api/upload` | Multipart `file` + `chat_id`; ingests a PDF and returns a summary. |
 | `POST /api/scrape` | Form `link` + `chat_id`; extracts and indexes web-page text. |
-| `POST /api/youtube` | Form `link` + `chat_id`; indexes an available YouTube transcript. |
-| `POST /api/vision` | Multipart `image` plus optional `query`; Groq chart/diagram analysis. |
 | `GET /api/config` | Current provider/model and secret-free provider catalog. |
 | `POST /api/config/llm` | JSON `provider` + `model`; changes the process-wide LLM selection. |
 | `GET /api/metrics` | Uptime, vector count, temporary PDF count, and selected model. |
@@ -277,7 +274,7 @@ PDF chat/ingestion requests require a non-blank `chat_id` of at most 100 charact
 
 ## Scoping, persistence, and deletion
 
-- **Global vs. private:** chunks from the bundled corpus are visible to every chat. Chunks from PDFs, websites, and YouTube are visible only to the exact chat ID used during ingestion. Uploading the same file in two chats creates separate scoped chunk sets.
+- **Global vs. private:** chunks from the bundled corpus are visible to every chat. Chunks from PDFs and websites are visible only to the exact chat ID used during ingestion. Uploading the same file in two chats creates separate scoped chunk sets.
 - **Not an authorization boundary:** a chat ID is a scoping label, not a credential. Anyone who can reach the API and knows an ID can use that scope.
 - **Browser history:** sessions are stored under `rag_guest_sessions`; the older `rag_chat_sessions` key is merged once when present. Clearing site data or switching browsers loses chat history. The backend does not back it up or synchronize it.
 - **Legacy index records:** records without scope metadata are classified on load. Only records confidently tied to a bundled corpus PDF become global; ambiguous records are quarantined under `__legacy__` and hidden. A one-time `chunks.jsonl.pre-scope.bak` may be created.
@@ -305,7 +302,7 @@ npm run preview
 │   ├── main.py              # FastAPI assembly, CORS, middleware, routers
 │   ├── config.py            # Environment-derived configuration and defaults
 │   ├── llm.py               # Provider selection, embeddings, LLMs, reranker
-│   ├── api/                 # chat, ingestion, vision, config/metrics/title
+│   ├── api/                 # chat, ingestion, config/metrics/title
 │   ├── pipelines/           # naive, advanced, and LangGraph agentic pipelines
 │   ├── retrieval/           # dense, BM25, RRF, reranking, chat scope
 │   └── ingestion/           # FAISS/JSONL persistence and chunk metadata
@@ -357,8 +354,6 @@ The image-publishing job uses the repository secrets `ACR_LOGIN_SERVER`, `ACR_US
 - **Answers can be wrong.** Retrieval, citations, and agentic groundedness checks reduce risk but do not guarantee factual correctness or complete source support. Always verify important claims against the cited material.
 - **Scanned PDFs:** ingestion relies on text extraction through PyMuPDF; there is no OCR pipeline for image-only pages.
 - **Websites:** the scraper targets simple HTML pages, not JavaScript-rendered apps, authenticated content, or paywalls. It does not block private-network/loopback targets beyond URL syntax validation, so do not expose it as an untrusted public proxy.
-- **YouTube:** transcripts must exist and be retrievable. With the currently installed `youtube-transcript-api` 1.2.4, the endpoint's `YouTubeTranscriptApi.get_transcript` call is unavailable (the installed API exposes `fetch` instead); this path therefore needs a compatible dependency version or a code update before it will run there.
-- **Vision:** `/api/vision` requires `GROQ_API_KEY` and calls the hard-coded `llama-3.2-11b-vision-preview` model regardless of the selected chat provider/model. Availability depends on Groq's current model support. Images are analyzed, not added to the document index.
 - **Web search:** DuckDuckGo access can be rate-limited, blocked, or return poor/truncated snippets. Web answers are generated text, not guaranteed facts.
 - **Optional browser features:** microphone dictation and speech synthesis depend on browser support; speech recognition often requires a Chromium-based browser.
 - **Shared runtime:** index/model state and provider selection are process-wide. Browser chat IDs provide organization/scoping, not user isolation, authentication, or tenant security.

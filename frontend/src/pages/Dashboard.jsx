@@ -168,7 +168,6 @@ const Dashboard = () => {
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-  const imageInputRef = useRef(null);
   const [animatedMessageIds, setAnimatedMessageIds] = useState(() => new Set());
   const activeSessionIdRef = useRef(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
@@ -730,14 +729,6 @@ const Dashboard = () => {
           setMode={setMode}
           allowWebFallback={allowWebFallback}
           setAllowWebFallback={setAllowWebFallback}
-          setUploading={setUploading}
-          appendMessage={appendMessageToSession}
-          setLoading={setLoading}
-          setLoadingSessionId={setLoadingSessionId}
-          activeSessionId={activeSessionId}
-          imageInputRef={imageInputRef}
-          uploading={uploading}
-          loading={loading}
           setIsPdfOpen={setIsPdfOpen}
           setSessions={setSessions}
           setSelectedPdfUrl={setSelectedPdfUrl}

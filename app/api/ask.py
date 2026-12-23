@@ -175,7 +175,7 @@ async def chat_endpoint(request: ChatRequest):
                 key_env = get_selected_provider_key_env()
                 detail = f"{key_env} is not configured on the backend. Add it to the backend .env file and restart the server."
             else:
-                detail = "No document or website has been ingested into the AI brain yet. Paste a website URL, upload a PDF, or add a YouTube link first."
+                detail = "No document or website has been ingested into the AI brain yet. Paste a website URL or upload a PDF first."
             raise HTTPException(status_code=503, detail=detail)
 
         # Presentation: the API owns the suggestion instruction; pipelines
