@@ -299,6 +299,9 @@ def _web_search(query: str) -> str:
 
 def fallback(state: RAGState) -> RAGState:
     _check_cancelled(state)
+    # Fallback answers never use previously retrieved document chunks. Clear
+    # them so opt-in evaluation capture cannot leak stale retrieved context.
+    state["documents"] = []
     question = state.get("question", "")
     if state.get("allow_web_fallback", True):
         try:

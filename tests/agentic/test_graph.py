@@ -219,6 +219,59 @@ def test_pipeline_captures_graded_documents_only_when_requested(monkeypatch):
     ]
 
 
+def test_pipeline_fallback_capture_clears_stale_documents(monkeypatch):
+    stale = Document(
+        page_content="stale retrieved context",
+        metadata={"chunk_id": "sha1:stale", "source_file": "stale.pdf", "page": 2},
+    )
+
+    class FallbackGraph:
+        def invoke(self, state):
+            state["documents"] = [stale]
+            return nodes.fallback(state)
+
+    monkeypatch.setattr(pipeline_module, "get_graph", lambda: FallbackGraph())
+    result = pipeline_module.run(
+        {
+            "query": "What is the secret GPU count?",
+            "allow_web_fallback": False,
+            "capture_context": True,
+        }
+    )
+
+    assert "don't know" in result["answer"].lower()
+    assert result["captured_context"] == []
+    assert result["citations"] == []
+
+
+def test_pipeline_web_fallback_capture_stays_empty_despite_stale_documents(monkeypatch):
+    stale = Document(
+        page_content="stale retrieved context",
+        metadata={"chunk_id": "sha1:stale", "source_file": "stale.pdf", "page": 2},
+    )
+    monkeypatch.setattr(nodes, "_web_search", lambda query: "fresh web snippet")
+    _patch_llm(monkeypatch, ["Web-backed answer."])
+
+    class WebFallbackGraph:
+        def invoke(self, state):
+            state["documents"] = [stale]
+            return nodes.fallback(state)
+
+    monkeypatch.setattr(pipeline_module, "get_graph", lambda: WebFallbackGraph())
+    result = pipeline_module.run(
+        {
+            "query": "What is the latest release?",
+            "allow_web_fallback": True,
+            "capture_context": True,
+        }
+    )
+
+    assert result["answer"] == "Web-backed answer."
+    assert result["usage"]["fallback_used"] is True
+    assert result["citations"][0]["source_file"] == "Live Internet (DuckDuckGo Engine)"
+    assert result["captured_context"] == []
+
+
 def test_pipeline_returns_error_result_when_graph_build_fails(monkeypatch):
     def fail():
         raise RuntimeError("graph build failed")

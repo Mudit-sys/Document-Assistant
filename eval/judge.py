@@ -26,16 +26,30 @@ REQUIRED_CONFIG_KEYS = (
     "prompt_version",
     "prompt",
 )
+JUDGE_METADATA_KEYS = (
+    "provider",
+    "model",
+    "temperature",
+    "max_tokens",
+    "prompt_version",
+    "prompt_sha256",
+)
 
 REFUSAL_PATTERN = re.compile(
-    r"("
+    r"(?:"
     r"i (?:do not|don't) know"
-    r"|not present in the (?:provided )?(?:documents|context)"
-    r"|not enough (?:information|context)"
-    r"|cannot (?:be )?answer"
-    r"|can't answer"
-    r"|unable to answer"
-    r"|no information (?:is )?(?:available|provided)"
+    r"|i (?:do not|don't) (?:have|know) (?:that|this|the) information"
+    r"|not present in the (?:provided )?(?:documents?|context|sources?)"
+    r"|not (?:specified|stated|mentioned|provided|available|included|covered|addressed|discussed|found) (?:in|by|within) the (?:provided )?(?:documents?|context|sources?)"
+    r"|(?:the )?(?:provided )?(?:documents?|context|sources?) (?:do not|does not|don't|doesn't) (?:specify|mention|say|state|provide|contain|include|cover|address|discuss|give|have)"
+    r"|(?:the )?(?:provided )?(?:documents?|context|sources?) (?:lack|lacks|omit|omits)"
+    r"|no (?:relevant )?(?:information|mention|details?|data)(?: (?:is|are))?(?: (?:available|provided|given|present|found))?"
+    r"|no mention of"
+    r"|not enough (?:information|context|details?)"
+    r"|there (?:is|are) no (?:information|mention|details?|data)"
+    r"|(?:i )?(?:cannot|can't|can not|unable to) (?:answer|determine|find|establish)"
+    r"|(?:cannot|can't|can not) be (?:determined|answered|found|established|provided)"
+    r"|(?:does not|doesn't) (?:contain|include|provide|mention|specify|state|say)"
     r")",
     re.IGNORECASE,
 )
@@ -248,7 +262,7 @@ def _latency_stats(values):
 
 
 def _judge_record_for(row: dict, judge_records) -> dict | None:
-    if not judge_records:
+    if judge_records is None:
         return row.get("judge_result")
     key = f"{row.get('mode')}:{row.get('id')}"
     if isinstance(judge_records, dict):
@@ -260,7 +274,71 @@ def _judge_record_for(row: dict, judge_records) -> dict | None:
 
 
 def _expected_refusal(row: dict) -> bool:
-    return row.get("group") in {"unanswerable", "smalltalk"}
+    return row.get("group") == "unanswerable"
+
+
+def _validate_judge_record(record: dict, index: int) -> tuple:
+    if not isinstance(record, dict):
+        raise ValueError(f"judge record {index} must be a JSON object")
+    metadata = record.get("judge")
+    if not isinstance(metadata, dict):
+        raise ValueError(f"judge record {index} is missing judge metadata")
+    missing = [key for key in JUDGE_METADATA_KEYS if metadata.get(key) is None]
+    if missing:
+        raise ValueError(
+            f"judge record {index} judge metadata missing keys: {missing}"
+        )
+    for key in ("correctness", "faithfulness"):
+        value = record.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value not in (0, 1):
+            raise ValueError(
+                f"judge record {index} field {key!r} must be 0 or 1, got {value!r}"
+            )
+    if not isinstance(record.get("refusal"), bool):
+        raise ValueError(
+            f"judge record {index} field 'refusal' must be a bool, got "
+            f"{record.get('refusal')!r}"
+        )
+    return tuple(metadata.get(key) for key in JUDGE_METADATA_KEYS)
+
+
+def validate_judge_records(judge_records, expected_judge: dict | None = None):
+    """Reject mixed judge models/prompts (and malformed metadata) loudly."""
+    if not judge_records:
+        return
+    records = (
+        list(judge_records.values())
+        if isinstance(judge_records, dict)
+        else list(judge_records)
+    )
+    if not records:
+        return
+    expected = expected_judge
+    expected_key = None
+    if expected is not None:
+        missing = [key for key in JUDGE_METADATA_KEYS if expected.get(key) is None]
+        if missing:
+            raise ValueError(f"expected judge metadata missing keys: {missing}")
+        expected_key = tuple(expected.get(key) for key in JUDGE_METADATA_KEYS)
+    seen = set()
+    for index, record in enumerate(records, start=1):
+        key = _validate_judge_record(record, index)
+        seen.add(key)
+        if expected_key is not None and key != expected_key:
+            metadata = record["judge"]
+            raise ValueError(
+                "judge metadata mismatch: "
+                f"record uses {metadata.get('provider')}/{metadata.get('model')} "
+                f"prompt={metadata.get('prompt_version')} "
+                f"sha={metadata.get('prompt_sha256')}, expected "
+                f"{expected.get('provider')}/{expected.get('model')} "
+                f"prompt={expected.get('prompt_version')} "
+                f"sha={expected.get('prompt_sha256')}"
+            )
+    if len(seen) > 1:
+        raise ValueError(
+            "mixed judge models/prompts in judge records; refusing aggregation"
+        )
 
 
 def _aggregate(rows, judge_records=None):
@@ -269,6 +347,7 @@ def _aggregate(rows, judge_records=None):
     citation_rows = []
     refusal_flags = []
     refusal_hits = []
+    smalltalk_routing = []
     latencies = []
     judge_pairs = []
     judge_refusals = []
@@ -285,7 +364,10 @@ def _aggregate(rows, judge_records=None):
         answer = row.get("answer") or ""
         refused = is_refusal(answer)
         refusal_flags.append(refused)
-        refusal_hits.append(refused == _expected_refusal(row))
+        if row.get("group") == "smalltalk":
+            smalltalk_routing.append(not refused)
+        else:
+            refusal_hits.append(refused == _expected_refusal(row))
         latencies.append(row.get("total_wall_latency_ms"))
 
         record = _judge_record_for(row, judge_records)
@@ -311,6 +393,13 @@ def _aggregate(rows, judge_records=None):
         "p95_total_wall_latency_ms": p95_ms,
         "refusal_rate": _mean(1.0 if value else 0.0 for value in refusal_flags),
         "refusal_accuracy": _mean(1.0 if value else 0.0 for value in refusal_hits),
+        "refusal_evaluated_n": len(refusal_hits),
+        "smalltalk_routing_accuracy": (
+            _mean(1.0 if value else 0.0 for value in smalltalk_routing)
+            if smalltalk_routing
+            else None
+        ),
+        "smalltalk_n": len(smalltalk_routing),
         "has_inline_citation_rate": _mean(
             1.0 if item["has_inline_citation"] else 0.0 for item in citation_rows
         ),
@@ -347,9 +436,19 @@ def _aggregate(rows, judge_records=None):
 def summarize_rows(rows, judge_records=None, judge_config=None) -> dict:
     """Summarize captured answer rows, with optional judge verdict records."""
     config = judge_config or load_config()
+    expected_judge = judge_metadata(config)
+    if judge_records is not None:
+        validate_judge_records(judge_records, expected_judge)
+    else:
+        embedded = [
+            row.get("judge_result")
+            for row in rows
+            if row.get("judge_result") is not None
+        ]
+        validate_judge_records(embedded, expected_judge)
     modes = sorted({row.get("mode") for row in rows})
     summary = {
-        "judge_config": judge_metadata(config),
+        "judge_config": expected_judge,
         "modes": {},
     }
     for mode in modes:

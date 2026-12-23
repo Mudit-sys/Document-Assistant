@@ -176,49 +176,71 @@ def test_run_pipeline_passes_eval_safe_params(monkeypatch):
     assert captured["query"] == "What is RAG?"
 
 
+def _write_questions(path, rows):
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+
+
+def _main_args(questions_path, tmp_path, run_id, extra=None):
+    return [
+        "--mode",
+        "no-retrieval",
+        "--questions",
+        str(questions_path),
+        "--out-dir",
+        str(tmp_path),
+        "--run-id",
+        run_id,
+        *(extra or []),
+    ]
+
+
 def test_resume_skips_completed_rows(tmp_path, monkeypatch):
     questions_path = tmp_path / "questions.jsonl"
     rows = [
         _question(id="q1"),
         _question(id="q2", question="Second question?"),
     ]
-    questions_path.write_text(
-        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
-    )
+    _write_questions(questions_path, rows)
     run_dir = tmp_path / "run1"
-    run_dir.mkdir()
-    completed_row = {
-        "id": "q1",
-        "mode": "no-retrieval",
-        "completed": True,
-        "answer": "already done",
-    }
     rows_path = run_dir / "answers.jsonl"
-    rows_path.write_text(json.dumps(completed_row) + "\n", encoding="utf-8")
-
     calls = []
 
-    def fake_run_question(mode, question, attempts=1):
+    def first_run(mode, question, attempts=1):
         calls.append((mode, question["id"]))
-        return (
-            _result(answer="Fresh answer."),
-            [_attempt()],
-            10.0,
-        )
+        if question["id"] == "q2":
+            raise RuntimeError("simulated interruption")
+        return (_result(answer="already done"), [_attempt()], 10.0)
 
-    monkeypatch.setattr(answers, "run_question", fake_run_question)
-    exit_code = answers.main(
-        [
-            "--mode",
-            "no-retrieval",
-            "--questions",
-            str(questions_path),
-            "--out-dir",
-            str(tmp_path),
-            "--run-id",
-            "run1",
-        ]
-    )
+    monkeypatch.setattr(answers, "run_question", first_run)
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        answers.main(_main_args(questions_path, tmp_path, "run1"))
+
+    assert calls == [("no-retrieval", "q1"), ("no-retrieval", "q2")]
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    run_config = manifest["config"]
+    assert run_config["selected_ids"] == ["q1", "q2"]
+    assert len(run_config["questions_sha256"]) == 64
+    assert run_config["split"] is None
+    assert run_config["index_path"]
+    assert "index_sha256" in run_config
+    assert len(run_config["baseline_manifest_sha256"]) == 64
+    assert run_config["provider"] and run_config["model"]
+    assert run_config["modes"] == ["no-retrieval"]
+    assert run_config["attempts"] == 1
+    assert run_config["capture_settings"] == answers.CAPTURE_SETTINGS
+    seeded_row = json.loads(rows_path.read_text(encoding="utf-8").splitlines()[0])
+    assert seeded_row["run_config_sha256"] == answers.run_config_sha256(run_config)
+
+    calls.clear()
+
+    def second_run(mode, question, attempts=1):
+        calls.append((mode, question["id"]))
+        return (_result(answer="Fresh answer."), [_attempt()], 10.0)
+
+    monkeypatch.setattr(answers, "run_question", second_run)
+    exit_code = answers.main(_main_args(questions_path, tmp_path, "run1"))
 
     assert exit_code == 0
     assert calls == [("no-retrieval", "q2")]
@@ -232,7 +254,123 @@ def test_resume_skips_completed_rows(tmp_path, monkeypatch):
     assert written[1]["answer"] == "Fresh answer."
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["judge_config"]["model"] == judge.load_config()["model"]
+    assert summary["run_config"] == run_config
+    assert summary["questions_sha256"] == run_config["questions_sha256"]
+    assert summary["selected_ids"] == ["q1", "q2"]
+    assert summary["provider"] == run_config["provider"]
+    assert summary["model"] == run_config["model"]
     assert summary["summary"]["no-retrieval"]["n"] == 2
+
+
+def test_resume_refuses_manifest_mismatch_for_changed_config(tmp_path, monkeypatch):
+    questions_path = tmp_path / "questions.jsonl"
+    rows = [
+        _question(id="q1"),
+        _question(id="q2", question="Second question?"),
+    ]
+    _write_questions(questions_path, rows)
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "chunks.jsonl").write_text("initial chunks\n", encoding="utf-8")
+
+    def fake_run(mode, question, attempts=1):
+        return (_result(answer=f"Answer for {question['id']}"), [_attempt()], 10.0)
+
+    monkeypatch.setattr(answers, "run_question", fake_run)
+    base_args = _main_args(
+        questions_path,
+        tmp_path,
+        "run1",
+        ["--index", str(index_dir)],
+    )
+    assert answers.main(base_args) == 0
+    rows_path = tmp_path / "run1" / "answers.jsonl"
+    original_rows = rows_path.read_text(encoding="utf-8")
+
+    for mismatch_extra in (
+        ["--attempts", "2"],
+        ["--split", "dev"],
+        [],
+    ):
+        if mismatch_extra == []:
+            args = [
+                "--mode",
+                "naive",
+                "--questions",
+                str(questions_path),
+                "--out-dir",
+                str(tmp_path),
+                "--run-id",
+                "run1",
+                "--index",
+                str(index_dir),
+            ]
+        else:
+            args = _main_args(
+                questions_path,
+                tmp_path,
+                "run1",
+                ["--index", str(index_dir), *mismatch_extra],
+            )
+        assert answers.main(args) == 2
+
+    (index_dir / "chunks.jsonl").write_text("changed chunks\n", encoding="utf-8")
+    assert answers.main(base_args) == 2
+
+    _write_questions(
+        questions_path,
+        [
+            _question(id="q1", question="Changed question text?"),
+            _question(id="q2", question="Second question?"),
+        ],
+    )
+    assert answers.main(base_args) == 2
+    assert rows_path.read_text(encoding="utf-8") == original_rows
+
+
+def test_resume_refuses_invalid_existing_rows_before_appending(tmp_path, monkeypatch):
+    questions_path = tmp_path / "questions.jsonl"
+    rows = [
+        _question(id="q1"),
+        _question(id="q2", question="Second question?"),
+    ]
+    _write_questions(questions_path, rows)
+    run_dir = tmp_path / "run1"
+    rows_path = run_dir / "answers.jsonl"
+    calls = []
+
+    def interrupt_after_first(mode, question, attempts=1):
+        calls.append((mode, question["id"]))
+        if question["id"] == "q2":
+            raise RuntimeError("simulated interruption")
+        return (_result(answer="seeded"), [_attempt()], 10.0)
+
+    monkeypatch.setattr(answers, "run_question", interrupt_after_first)
+    with pytest.raises(RuntimeError):
+        answers.main(_main_args(questions_path, tmp_path, "run1"))
+
+    seeded = json.loads(rows_path.read_text(encoding="utf-8").splitlines()[0])
+    seeded["provider"] = "tampered-provider"
+    rows_path.write_text(json.dumps(seeded) + "\n", encoding="utf-8")
+    tampered = rows_path.read_text(encoding="utf-8")
+    calls.clear()
+
+    def should_not_run(mode, question, attempts=1):
+        calls.append((mode, question["id"]))
+        return (_result(), [_attempt()], 10.0)
+
+    monkeypatch.setattr(answers, "run_question", should_not_run)
+    assert answers.main(_main_args(questions_path, tmp_path, "run1")) == 2
+    assert calls == []
+    assert rows_path.read_text(encoding="utf-8") == tampered
+
+    # Existing rows without a manifest are refused too.
+    orphan_dir = tmp_path / "orphan"
+    orphan_dir.mkdir()
+    (orphan_dir / "answers.jsonl").write_text(tampered, encoding="utf-8")
+    orphan_args = _main_args(questions_path, tmp_path, "orphan")
+    assert answers.main(orphan_args) == 2
+    assert calls == []
 
 
 def test_judge_config_and_request_record_model_and_prompt():
@@ -314,3 +452,145 @@ def test_judge_parse_response_and_metrics():
     assert advanced["refusal_rate"] == 0.0
     assert advanced["refusal_accuracy"] == 1.0
     assert advanced["judge"]["model"] == judge.load_config()["model"]
+
+
+def test_resume_refuses_corrupted_existing_row_json(tmp_path, monkeypatch):
+    questions_path = tmp_path / "questions.jsonl"
+    _write_questions(questions_path, [_question(id="q1")])
+    calls = []
+
+    def fake_run(mode, question, attempts=1):
+        calls.append((mode, question["id"]))
+        return (_result(), [_attempt()], 10.0)
+
+    monkeypatch.setattr(answers, "run_question", fake_run)
+    assert answers.main(_main_args(questions_path, tmp_path, "run1")) == 0
+    rows_path = tmp_path / "run1" / "answers.jsonl"
+    rows_path.write_text('{"id": "q1", "broken"\n', encoding="utf-8")
+    calls.clear()
+
+    assert answers.main(_main_args(questions_path, tmp_path, "run1")) == 2
+    assert calls == []
+
+
+def test_judge_rejects_mixed_or_mismatched_judge_metadata():
+    row = answers.build_row(
+        _question(), "advanced", _result(), [_attempt()], 12.5
+    )
+    config = judge.load_config()
+    base = judge.judge_metadata(config)
+    record = judge.make_judge_record(
+        row,
+        {"correctness": 1, "faithfulness": 1, "refusal": False, "rationale": "ok"},
+        config,
+    )
+    other_model = {**base, "model": "other-judge-model"}
+    other_prompt = {**base, "prompt_sha256": "0" * 64}
+
+    with pytest.raises(ValueError, match="judge metadata mismatch"):
+        judge.summarize_rows(
+            [row],
+            judge_records={"advanced:q001": {**record, "judge": other_model}},
+        )
+    with pytest.raises(ValueError, match="judge metadata mismatch"):
+        judge.summarize_rows(
+            [row],
+            judge_records=[
+                record,
+                {**record, "id": "q002", "judge": other_prompt},
+            ],
+        )
+    with pytest.raises(ValueError, match="missing keys"):
+        judge.validate_judge_records(
+            [{**record, "judge": {"provider": base["provider"], "model": base["model"]}}]
+        )
+    with pytest.raises(ValueError, match="mixed judge models/prompts"):
+        judge.validate_judge_records(
+            [record, {**record, "judge": other_model}], expected_judge=None
+        )
+    assert judge.validate_judge_records([record], expected_judge=base) is None
+
+
+def test_refusal_detection_covers_document_refusals_and_friendly_smalltalk():
+    for answer in (
+        "The provided documents do not specify the exact number of GPUs.",
+        "The provided documents do not mention the repository license.",
+        "This information is not present in the provided documents.",
+        "I cannot determine that from the provided context.",
+        "No relevant information is available in the documents.",
+        "I don't know based on the provided documents.",
+    ):
+        assert judge.is_refusal(answer) is True, answer
+
+    for answer in (
+        "Hello! I'm happy to help with questions about the papers.",
+        "Good morning! How can I help you today?",
+        "Thanks! Let me know if you have other questions.",
+        "What can I help you with? I can answer questions about the documents.",
+    ):
+        assert judge.is_refusal(answer) is False, answer
+
+
+def test_refusal_metrics_exclude_smalltalk_and_report_routing_separately():
+    rows = [
+        answers.build_row(
+            _question(id="q_main", type="fact"),
+            "advanced",
+            _result(answer="RAG uses retrieval augmented generation."),
+            [_attempt()],
+            10.0,
+        ),
+        answers.build_row(
+            _question(
+                id="q_unans",
+                type="unanswerable",
+                question="What is the secret GPU count?",
+            ),
+            "advanced",
+            _result(answer="The provided documents do not specify the GPU count."),
+            [_attempt()],
+            10.0,
+        ),
+        answers.build_row(
+            _question(id="q_small", type="smalltalk", question="Hello!"),
+            "advanced",
+            _result(answer="Hello! How can I help you today?"),
+            [_attempt()],
+            10.0,
+        ),
+    ]
+    summary = judge.summarize_rows(rows)["modes"]["advanced"]
+
+    assert summary["refusal_evaluated_n"] == 2
+    assert summary["refusal_accuracy"] == 1.0
+    assert summary["smalltalk_n"] == 1
+    assert summary["smalltalk_routing_accuracy"] == 1.0
+    assert summary["by_group"]["unanswerable"]["refusal_accuracy"] == 1.0
+    assert summary["by_group"]["smalltalk"]["refusal_accuracy"] is None
+    assert summary["by_group"]["smalltalk"]["smalltalk_routing_accuracy"] == 1.0
+
+    smalltalk_only = answers.build_row(
+        _question(id="q_small_refusal", type="smalltalk", question="Thanks!"),
+        "advanced",
+        _result(answer="I don't know based on the provided documents."),
+        [_attempt()],
+        10.0,
+    )
+    smalltalk_summary = judge.summarize_rows([smalltalk_only])["modes"]["advanced"]
+    assert smalltalk_summary["refusal_evaluated_n"] == 0
+    assert smalltalk_summary["refusal_accuracy"] is None
+    assert smalltalk_summary["smalltalk_routing_accuracy"] == 0.0
+
+    wrong_unanswerable = answers.build_row(
+        _question(
+            id="q_unans_wrong",
+            type="unanswerable",
+            question="What is the secret batch size?",
+        ),
+        "advanced",
+        _result(answer="It was 32."),
+        [_attempt()],
+        10.0,
+    )
+    wrong_summary = judge.summarize_rows([wrong_unanswerable])["modes"]["advanced"]
+    assert wrong_summary["refusal_accuracy"] == 0.0

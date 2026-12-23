@@ -12,6 +12,7 @@ verdict parsing and metric aggregation.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -38,6 +39,52 @@ from app.suggestions import split_raw_answer  # noqa: E402
 CHAT_ID = "eval"
 MODES = ("naive", "advanced", "advanced-top3", "agentic", "no-retrieval")
 MARKER_PATTERN = re.compile(r"\[C(\d+)\]", re.IGNORECASE)
+MANIFEST_VERSION = 1
+MANIFEST_FILENAME = "manifest.json"
+CAPTURE_SETTINGS = {
+    "capture_context": True,
+    "chat_id": CHAT_ID,
+    "prompt_suffix": "",
+    "allow_web_fallback": False,
+    "temperature": 0,
+}
+REQUIRED_ROW_FIELDS = (
+    "id",
+    "split",
+    "type",
+    "group",
+    "question",
+    "chat_history",
+    "reference",
+    "gold",
+    "gold_pages",
+    "mode",
+    "completed",
+    "provider",
+    "model",
+    "run_config_sha256",
+    "answer",
+    "suggestions",
+    "citations",
+    "inline_markers",
+    "inline_citations",
+    "invalid_markers",
+    "trace",
+    "context",
+    "usage",
+    "attempts",
+    "errors",
+    "system_error_flags",
+    "system_error",
+    "pipeline_latency_ms",
+    "attempt_wall_latencies_ms",
+    "total_wall_latency_ms",
+)
+
+
+class ManifestError(ValueError):
+    """Raised when a run manifest or existing rows are inconsistent."""
+
 
 NO_RETRIEVAL_PROMPT = """You are a helpful assistant. Answer the question using your own knowledge.
 If you do not know the answer, say that you do not know. Do not invent citations.
@@ -142,9 +189,14 @@ def _load_rows(path: Path) -> list[dict]:
         for line_no, line in enumerate(handle, start=1):
             if not line.strip():
                 continue
-            row = json.loads(line)
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ManifestError(
+                    f"{path}:{line_no}: invalid JSON: {exc}"
+                ) from exc
             if not isinstance(row, dict):
-                raise ValueError(f"{path}:{line_no}: expected JSON object")
+                raise ManifestError(f"{path}:{line_no}: expected JSON object")
             rows.append(row)
     return rows
 
@@ -155,6 +207,189 @@ def _completed_keys(rows: list[dict]) -> set[tuple]:
         for row in rows
         if row.get("completed") is True
     }
+
+
+def _sha256_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _index_fingerprint(index_path: Path) -> dict:
+    artifacts = {}
+    for name in ("index.faiss", "index.pkl", "chunks.jsonl"):
+        artifact = index_path / name
+        if artifact.is_file():
+            artifacts[name] = _sha256_file(artifact)
+    combined = None
+    if artifacts:
+        digest = hashlib.sha256()
+        for name, checksum in sorted(artifacts.items()):
+            digest.update(f"{name}:{checksum}\n".encode("utf-8"))
+        combined = digest.hexdigest()
+    baseline_manifest = REPO_ROOT / "eval" / "baseline_manifest.json"
+    return {
+        "index_path": str(index_path.resolve()),
+        "index_artifacts": artifacts,
+        "index_sha256": combined,
+        "baseline_manifest_sha256": _sha256_file(baseline_manifest),
+    }
+
+
+def build_run_config(
+    questions_path: Path,
+    selected_ids: list[str],
+    split,
+    index_path: Path,
+    provider: str,
+    model: str,
+    modes: list[str],
+    attempts: int,
+    capture_settings: dict | None = None,
+) -> dict:
+    questions_path = Path(questions_path).resolve()
+    index_path = Path(index_path).resolve()
+    fingerprint = _index_fingerprint(index_path)
+    return {
+        "questions_file": str(questions_path),
+        "questions_sha256": _sha256_file(questions_path),
+        "selected_ids": list(selected_ids),
+        "split": split,
+        "index_path": fingerprint["index_path"],
+        "index_sha256": fingerprint["index_sha256"],
+        "index_artifacts": fingerprint["index_artifacts"],
+        "baseline_manifest_sha256": fingerprint["baseline_manifest_sha256"],
+        "provider": provider,
+        "model": model,
+        "modes": list(modes),
+        "attempts": int(attempts),
+        "capture_settings": dict(capture_settings or CAPTURE_SETTINGS),
+    }
+
+
+def run_config_sha256(run_config: dict) -> str:
+    canonical = json.dumps(run_config, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _manifest_path(run_dir: Path) -> Path:
+    return run_dir / MANIFEST_FILENAME
+
+
+def _write_manifest(run_dir: Path, run_config: dict) -> dict:
+    payload = {
+        "manifest_version": MANIFEST_VERSION,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "config": run_config,
+    }
+    path = _manifest_path(run_dir)
+    tmp_path = path.with_suffix(".json.tmp")
+    tmp_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    tmp_path.replace(path)
+    return payload
+
+
+def _load_manifest(run_dir: Path) -> dict | None:
+    path = _manifest_path(run_dir)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ManifestError(f"{path}: invalid manifest JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ManifestError(f"{path}: manifest must be a JSON object")
+    if payload.get("manifest_version") != MANIFEST_VERSION:
+        raise ManifestError(
+            f"{path}: unsupported manifest version {payload.get('manifest_version')!r}"
+        )
+    if not isinstance(payload.get("config"), dict):
+        raise ManifestError(f"{path}: manifest missing config object")
+    return payload
+
+
+def _validate_manifest_config(stored_config: dict, current_config: dict) -> None:
+    if stored_config == current_config:
+        return
+    keys = sorted(set(stored_config) | set(current_config))
+    changed = [key for key in keys if stored_config.get(key) != current_config.get(key)]
+    raise ManifestError(
+        "run manifest mismatch for "
+        + ", ".join(changed)
+        + "; refusing to resume this run id"
+    )
+
+
+def _ensure_manifest(run_dir: Path, run_config: dict, rows_path: Path) -> dict:
+    existing = _load_manifest(run_dir)
+    if existing is not None:
+        _validate_manifest_config(existing["config"], run_config)
+        return existing
+    if rows_path.exists() and rows_path.stat().st_size > 0:
+        raise ManifestError(
+            f"{rows_path} exists without a run manifest; refusing to resume"
+        )
+    return _write_manifest(run_dir, run_config)
+
+
+def _validate_existing_rows(rows: list[dict], run_config: dict) -> None:
+    config_hash = run_config_sha256(run_config)
+    allowed_modes = set(run_config["modes"])
+    selected_ids = set(run_config["selected_ids"])
+    seen = set()
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            raise ManifestError(f"existing row {index} must be a JSON object")
+        missing = [field for field in REQUIRED_ROW_FIELDS if field not in row]
+        if missing:
+            raise ManifestError(
+                f"existing row {index} missing fields: {', '.join(missing)}"
+            )
+        key = (row.get("mode"), row.get("id"))
+        if key in seen:
+            raise ManifestError(f"duplicate existing row for mode/id {key}")
+        seen.add(key)
+        if row.get("mode") not in allowed_modes:
+            raise ManifestError(
+                f"existing row {index} mode {row.get('mode')!r} is not in run modes"
+            )
+        if row.get("id") not in selected_ids:
+            raise ManifestError(
+                f"existing row {index} id {row.get('id')!r} is not in selected ids"
+            )
+        if row.get("completed") is not True:
+            raise ManifestError(f"existing row {index} is not marked completed")
+        if row.get("run_config_sha256") != config_hash:
+            raise ManifestError(
+                f"existing row {index} run_config_sha256 does not match manifest"
+            )
+        if row.get("provider") != run_config["provider"] or row.get("model") != run_config["model"]:
+            raise ManifestError(
+                f"existing row {index} provider/model does not match manifest"
+            )
+        if run_config.get("split") is not None and row.get("split") != run_config["split"]:
+            raise ManifestError(
+                f"existing row {index} split {row.get('split')!r} does not match manifest"
+            )
+        if not isinstance(row.get("answer"), str):
+            raise ManifestError(f"existing row {index} answer must be a string")
+        if not isinstance(row.get("context"), list):
+            raise ManifestError(f"existing row {index} context must be a list")
+        attempts = row.get("attempts")
+        if not isinstance(attempts, list) or not attempts:
+            raise ManifestError(f"existing row {index} attempts must be a non-empty list")
+        latency = row.get("total_wall_latency_ms")
+        if isinstance(latency, bool) or not isinstance(latency, (int, float)):
+            raise ManifestError(
+                f"existing row {index} total_wall_latency_ms must be numeric"
+            )
 
 
 def parse_inline_markers(answer: str, context: list[dict]) -> tuple[list[int], list[dict], list[dict]]:
@@ -353,6 +588,7 @@ def build_row(
     total_wall_ms: float,
     provider: str | None = None,
     model: str | None = None,
+    run_config_sha256: str | None = None,
 ) -> dict:
     if result is not None and "captured_context" not in result:
         raise RuntimeError(
@@ -389,6 +625,7 @@ def build_row(
         "completed": True,
         "provider": provider,
         "model": model,
+        "run_config_sha256": run_config_sha256,
         "answer": answer,
         "suggestions": result.get("suggestions", []) if result else [],
         "citations": result.get("citations", []) if result else [],
@@ -443,14 +680,18 @@ def _parse_modes(values) -> list[str]:
     return modes
 
 
-def _resolve_run_dir(out_dir: Path, run_id: str | None, split, modes) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
+def _resolve_run_dir(
+    out_dir: Path, run_id: str | None, split, modes, create: bool = True
+) -> Path:
+    if create:
+        out_dir.mkdir(parents=True, exist_ok=True)
     if run_id:
         name = Path(run_id).name
         if not name:
             raise ValueError("--run-id must not be empty")
         run_dir = out_dir / name
-        run_dir.mkdir(parents=True, exist_ok=True)
+        if create:
+            run_dir.mkdir(parents=True, exist_ok=True)
         return run_dir
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     base = f"{stamp}-{split or 'all'}-{'+'.join(modes)}"
@@ -459,7 +700,8 @@ def _resolve_run_dir(out_dir: Path, run_id: str | None, split, modes) -> Path:
     while candidate.exists():
         candidate = out_dir / f"{base}-{suffix}"
         suffix += 1
-    candidate.mkdir(parents=True)
+    if create:
+        candidate.mkdir(parents=True)
     return candidate
 
 
@@ -545,33 +787,75 @@ def main(argv=None) -> int:
     for question in questions:
         _normalized_gold(question)
 
-    run_dir = _resolve_run_dir(Path(args.out_dir), args.run_id, args.split, modes)
+    selected_ids = [question.get("id") for question in questions]
+    index_path = Path(args.index)
+    if not index_path.is_absolute():
+        index_path = (Path.cwd() / index_path).resolve()
+    provider = get_selected_provider()
+    model = get_selected_model()
+    run_config = build_run_config(
+        questions_path=questions_path,
+        selected_ids=selected_ids,
+        split=args.split,
+        index_path=index_path,
+        provider=provider,
+        model=model,
+        modes=modes,
+        attempts=args.attempts,
+        capture_settings=CAPTURE_SETTINGS,
+    )
+    config_hash = run_config_sha256(run_config)
+
+    run_dir = _resolve_run_dir(
+        Path(args.out_dir),
+        args.run_id,
+        args.split,
+        modes,
+        create=not args.dry_run,
+    )
     rows_path = run_dir / "answers.jsonl"
-    existing_rows = _load_rows(rows_path)
+
+    try:
+        if args.dry_run:
+            if _manifest_path(run_dir).exists() or rows_path.exists():
+                manifest = _load_manifest(run_dir)
+                if manifest is None:
+                    raise ManifestError(
+                        f"{rows_path} exists without a run manifest; refusing to resume"
+                    )
+                _validate_manifest_config(manifest["config"], run_config)
+                existing_rows = _load_rows(rows_path)
+                _validate_existing_rows(existing_rows, run_config)
+            else:
+                manifest = None
+                existing_rows = []
+        else:
+            manifest = _ensure_manifest(run_dir, run_config, rows_path)
+            existing_rows = _load_rows(rows_path)
+            _validate_existing_rows(existing_rows, run_config)
+    except ManifestError as exc:
+        print(f"Refusing to continue: {exc}", file=sys.stderr)
+        return 2
+
     completed = _completed_keys(existing_rows)
     pending = [
         (mode, question)
-        for mode in modes
+        for mode in run_config["modes"]
         for question in questions
         if (mode, question.get("id")) not in completed
     ]
     if args.dry_run:
         print(
-            f"Dry run: {len(questions)} questions, modes={modes}, "
-            f"pending={len(pending)}, completed={len(completed)}, run_dir={run_dir}"
+            f"Dry run: {len(questions)} questions, modes={run_config['modes']}, "
+            f"pending={len(pending)}, completed={len(completed)}, run_dir={run_dir}, "
+            f"run_config_sha256={config_hash[:12]}"
         )
         return 0
 
-    index_path = Path(args.index)
-    if not index_path.is_absolute():
-        index_path = (Path.cwd() / index_path).resolve()
     needs_index = any(mode != "no-retrieval" for mode, _ in pending)
     needs_rerank = any(
         mode in {"advanced", "advanced-top3", "agentic"} for mode, _ in pending
     )
-
-    provider = get_selected_provider()
-    model = get_selected_model()
 
     if pending and needs_index:
         config.DB_PATH = str(index_path)
@@ -583,17 +867,21 @@ def main(argv=None) -> int:
             )
             return 1
         brain.bm25 = build_bm25(brain.docstore)
-        if needs_index:
-            _warmup_retrieval(needs_rerank)
+        _warmup_retrieval(needs_rerank)
 
-    skipped = sum(1 for mode in modes for question in questions if (mode, question.get("id")) in completed)
+    skipped = sum(
+        1
+        for mode in run_config["modes"]
+        for question in questions
+        if (mode, question.get("id")) in completed
+    )
     if skipped:
         print(f"Resuming {run_dir}: skipping {skipped} completed row(s).")
 
     all_rows = list(existing_rows)
     for mode, question in pending:
         result, attempts, total_wall_ms = run_question(
-            mode, question, attempts=args.attempts
+            mode, question, attempts=run_config["attempts"]
         )
         row = build_row(
             question,
@@ -601,8 +889,9 @@ def main(argv=None) -> int:
             result,
             attempts,
             total_wall_ms,
-            provider=provider,
-            model=model,
+            provider=run_config["provider"],
+            model=run_config["model"],
+            run_config_sha256=config_hash,
         )
         with open(rows_path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -614,17 +903,33 @@ def main(argv=None) -> int:
             flush=True,
         )
 
+    try:
+        _validate_existing_rows(all_rows, run_config)
+    except ManifestError as exc:
+        print(f"Run rows failed validation: {exc}", file=sys.stderr)
+        return 2
+
     summary_path = run_dir / "summary.json"
     summary_payload = {
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "run_dir": str(run_dir),
-        "questions": str(questions_path.resolve()),
-        "split_filter": args.split,
-        "modes": modes,
-        "provider": provider,
-        "model": model,
+        "manifest": str(_manifest_path(run_dir)),
+        "manifest_created_utc": manifest.get("created_utc") if manifest else None,
+        "run_config": manifest["config"] if manifest else run_config,
+        "run_config_sha256": config_hash,
+        "questions": run_config["questions_file"],
+        "questions_sha256": run_config["questions_sha256"],
+        "selected_ids": run_config["selected_ids"],
+        "split_filter": run_config["split"],
+        "modes": run_config["modes"],
+        "provider": run_config["provider"],
+        "model": run_config["model"],
+        "attempts": run_config["attempts"],
+        "capture_settings": run_config["capture_settings"],
         "judge_config": judge.judge_metadata(judge.load_config()),
-        "summary": judge.summarize_rows(all_rows)["modes"],
+        "summary": judge.summarize_rows(
+            all_rows, judge_config=judge.load_config()
+        )["modes"],
     }
     _write_summary(summary_path, summary_payload)
 

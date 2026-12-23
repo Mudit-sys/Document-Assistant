@@ -77,13 +77,19 @@ wall latency, total wall latency, errors, and `system_error_flags`
 (`error`, `timeout`, `sparse_error`, `rerank_error`). Inline `[C#]` markers are
 parsed from the answer text against the captured context rather than trusting
 pipeline fallback citations. Rows are appended as they complete; reusing
-`--run-id` skips rows marked completed.
+`--run-id` skips rows marked completed only after a run manifest matches the
+current question-file hash, selected IDs, split, index fingerprint, provider,
+model, modes, capture settings, and attempts, and existing rows validate
+against the manifest.
 
 ## Judge helper
 
 `eval/judge_config.json` records the judge provider/model, temperature,
 prompt version and prompt template (`$question`, `$reference`, `$answer`,
 `$context`). `eval/judge.py` builds judge requests, parses strict verdict JSON,
-attaches judge model/prompt metadata, and computes correctness, faithfulness,
-refusal, citation resolution and gold-page citation metrics. It makes no LLM
-calls; LLM judging is not run by these scripts.
+attaches judge model/prompt metadata, rejects mixed or mismatched judge
+metadata before aggregation, and computes correctness, faithfulness, refusal,
+citation resolution and gold-page citation metrics. Refusal accuracy covers
+answerable and unanswerable questions (expected refusal is unanswerable only);
+smalltalk is reported separately as routing accuracy. It makes no LLM calls;
+LLM judging is not run by these scripts.
