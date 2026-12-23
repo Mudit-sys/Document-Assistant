@@ -515,9 +515,17 @@ def test_refusal_detection_covers_document_refusals_and_friendly_smalltalk():
     for answer in (
         "The provided documents do not specify the exact number of GPUs.",
         "The provided documents do not mention the repository license.",
+        "The papers do not provide details about the training hardware.",
+        "The source text does not mention a license.",
+        "The provided context does not contain information about pricing.",
         "This information is not present in the provided documents.",
         "I cannot determine that from the provided context.",
         "No relevant information is available in the documents.",
+        "No information is provided about the batch size.",
+        "There is no information available in the provided documents.",
+        "There are no details provided in the provided context.",
+        "No details in the provided documents.",
+        "No mention of a license in the provided documents.",
         "I don't know based on the provided documents.",
     ):
         assert judge.is_refusal(answer) is True, answer
@@ -527,6 +535,11 @@ def test_refusal_detection_covers_document_refusals_and_friendly_smalltalk():
         "Good morning! How can I help you today?",
         "Thanks! Let me know if you have other questions.",
         "What can I help you with? I can answer questions about the documents.",
+        "RAGAS does not include a classifier; it uses LLM judgments and cosine similarity.",
+        "ARES does not provide a classifier for every query.",
+        "This method does not contain any trainable parameters.",
+        "The paper reports no details about optimizer hyperparameters.",
+        "The survey provides no information about pricing for that experiment.",
     ):
         assert judge.is_refusal(answer) is False, answer
 

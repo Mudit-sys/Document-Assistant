@@ -35,21 +35,36 @@ JUDGE_METADATA_KEYS = (
     "prompt_sha256",
 )
 
+_DOCUMENT_SUBJECT = (
+    r"(?:the )?(?:provided )?"
+    r"(?:documents?|papers?|context|sources?|(?:source )?text)"
+)
+
 REFUSAL_PATTERN = re.compile(
-    r"(?:"
+    "(?:"
     r"i (?:do not|don't) know"
     r"|i (?:do not|don't) (?:have|know) (?:that|this|the) information"
-    r"|not present in the (?:provided )?(?:documents?|context|sources?)"
-    r"|not (?:specified|stated|mentioned|provided|available|included|covered|addressed|discussed|found) (?:in|by|within) the (?:provided )?(?:documents?|context|sources?)"
-    r"|(?:the )?(?:provided )?(?:documents?|context|sources?) (?:do not|does not|don't|doesn't) (?:specify|mention|say|state|provide|contain|include|cover|address|discuss|give|have)"
-    r"|(?:the )?(?:provided )?(?:documents?|context|sources?) (?:lack|lacks|omit|omits)"
-    r"|no (?:relevant )?(?:information|mention|details?|data)(?: (?:is|are))?(?: (?:available|provided|given|present|found))?"
-    r"|no mention of"
-    r"|not enough (?:information|context|details?)"
-    r"|there (?:is|are) no (?:information|mention|details?|data)"
+    r"|not present in the (?:provided )?(?:documents?|papers?|context|sources?|(?:source )?text)"
+    r"|not (?:specified|stated|mentioned|provided|available|included|covered|addressed|discussed|found) (?:in|by|within) "
+    + _DOCUMENT_SUBJECT
+    + r"|"
+    + _DOCUMENT_SUBJECT
+    + r" (?:do not|does not|don't|doesn't) (?:specify|mention|say|state|provide|contain|include|cover|address|discuss|give|have)"
+    + r"|"
+    + _DOCUMENT_SUBJECT
+    + r" (?:lack|lacks|omit|omits)"
+    + r"|(?:there (?:is|are) )?no (?:relevant )?(?:information|mention|details?|data)"
+    r"(?: (?:is|are))? (?:available|provided|given|present|found|reported)"
+    r"(?: (?:in|from|within) "
+    + _DOCUMENT_SUBJECT
+    + r")?"
+    r"|(?:there (?:is|are) )?no (?:relevant )?(?:information|mention|details?|data) (?:in|from|within) "
+    + _DOCUMENT_SUBJECT
+    + r"|no mention of [^.\n]{0,120}?(?:in|within) "
+    + _DOCUMENT_SUBJECT
+    + r"|not enough (?:information|context|details?)"
     r"|(?:i )?(?:cannot|can't|can not|unable to) (?:answer|determine|find|establish)"
     r"|(?:cannot|can't|can not) be (?:determined|answered|found|established|provided)"
-    r"|(?:does not|doesn't) (?:contain|include|provide|mention|specify|state|say)"
     r")",
     re.IGNORECASE,
 )
