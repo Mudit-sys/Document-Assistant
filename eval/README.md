@@ -48,4 +48,42 @@ One JSON object per line in `eval/questions.jsonl`:
 `gold` is a list of `[source_file, page]` page references (also accepts
 `{"source_file","page"}` objects or chunk ids). `retrieval_query` is optional
 and overrides `question` when evaluating. `split` can be filtered with
-`--split`; `type` drives the per-type table and group exclusions.
+`--split`; `type` drives the per-type table and group exclusions. Gold parsing
+is strict: malformed or unsupported gold specs raise instead of becoming
+silently unscored. Recall@k uses raw top-k chunks (duplicate pages do not add
+matches) and MRR uses the first relevant chunk's actual 1-based rank.
+
+## Answer evaluation capture
+
+The answer harness is opt-in and does not run automatically:
+
+```bash
+python eval/answers.py --mode naive,advanced,advanced-top3,agentic,no-retrieval \
+  --split dev --run-id answers-dev
+python eval/answers.py --mode naive --split dev --run-id answers-dev   # resumes, skips completed rows
+python eval/answers.py --mode advanced --split dev --dry-run           # list pending rows only
+```
+
+`--mode` is repeatable/comma-separated. Supported modes: `naive`, `advanced`,
+`advanced-top3` (advanced with the opt-in `rerank_k=3` hook), `agentic`, and
+`no-retrieval` (LLM answer with no context). Direct pipeline calls always use
+`chat_id="eval"`, `prompt_suffix=""`, `allow_web_fallback=False`, temperature 0,
+and `capture_context=True`. Production requests never set `capture_context`, so
+full context text is not part of public API responses.
+
+Each JSONL row under `eval/runs/answers/<run-id>/answers.jsonl` stores the raw
+answer, pipeline citations, trace, full captured context, usage, per-attempt
+wall latency, total wall latency, errors, and `system_error_flags`
+(`error`, `timeout`, `sparse_error`, `rerank_error`). Inline `[C#]` markers are
+parsed from the answer text against the captured context rather than trusting
+pipeline fallback citations. Rows are appended as they complete; reusing
+`--run-id` skips rows marked completed.
+
+## Judge helper
+
+`eval/judge_config.json` records the judge provider/model, temperature,
+prompt version and prompt template (`$question`, `$reference`, `$answer`,
+`$context`). `eval/judge.py` builds judge requests, parses strict verdict JSON,
+attaches judge model/prompt metadata, and computes correctness, faithfulness,
+refusal, citation resolution and gold-page citation metrics. It makes no LLM
+calls; LLM judging is not run by these scripts.

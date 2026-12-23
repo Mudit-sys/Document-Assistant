@@ -61,38 +61,68 @@ def _page_dict(key):
     return {"source_file": key[0], "page": key[1]}
 
 
-def _parse_gold(raw_gold, records_by_id):
-    """Normalize gold specs into a set of page keys.
+def _parse_gold(raw_gold, records_by_id, question_id="?"):
+    """Strictly normalize gold specs into a set of page keys.
 
     Supports ``[[file, page], ...]``, ``[{"source_file", "page"}, ...]``,
-    chunk-id references, and ``{"pages": [...]}`` objects.
+    chunk-id references, and ``{"pages": [...]}`` objects. Empty ``[]`` is
+    valid (intended for unanswerable/smalltalk questions). Any unsupported or
+    malformed entry raises ``ValueError`` naming the question.
     """
     pages = set()
 
+    def fail(message):
+        raise ValueError(f"question {question_id}: invalid gold: {message}")
+
+    def coerce_source(source):
+        if not isinstance(source, str) or not source.strip():
+            fail(f"source must be a non-empty string, got {source!r}")
+        return source.strip()
+
+    def coerce_page(page):
+        if isinstance(page, bool):
+            fail(f"page must be a non-negative integer, got {page!r}")
+        if isinstance(page, int):
+            value = page
+        elif isinstance(page, str) and page.strip().isdigit():
+            value = int(page.strip())
+        else:
+            fail(f"page must be a non-negative integer, got {page!r}")
+        if value < 0:
+            fail(f"page must be non-negative, got {value!r}")
+        return value
+
     def add(source, page):
-        key = _page_key(source, page)
-        if key is not None:
-            pages.add(key)
+        key = _page_key(coerce_source(source), coerce_page(page))
+        pages.add(key)
 
     def add_item(item, parent_source=None):
         if isinstance(item, str):
             if item in records_by_id:
-                md = records_by_id[item]
-                add(md.get("source_file"), md.get("page"))
+                metadata = records_by_id[item]
+                add(metadata.get("source_file"), metadata.get("page"))
                 return
             match = re.match(r"^(.*?)(?::|#)p?(?:age[=:]?)?(\d+)$", item, re.I)
             if match:
                 add(match.group(1), match.group(2))
-            return
+                return
+            fail(f"unsupported string gold entry {item!r}")
+
         if isinstance(item, (list, tuple)):
+            if not item:
+                fail("empty list entry")
             if len(item) == 2 and not isinstance(item[0], (dict, list, tuple)):
                 add(item[0], item[1])
-            else:
-                for entry in item:
-                    add_item(entry, parent_source)
+                return
+            for entry in item:
+                add_item(entry, parent_source)
             return
+
         if isinstance(item, dict):
-            metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+            raw_metadata = item.get("metadata")
+            if raw_metadata is not None and not isinstance(raw_metadata, dict):
+                fail(f"metadata must be an object, got {raw_metadata!r}")
+            metadata = raw_metadata or {}
             chunk_id = item.get("chunk_id") or metadata.get("chunk_id")
             source = (
                 item.get("source_file")
@@ -102,16 +132,29 @@ def _parse_gold(raw_gold, records_by_id):
                 or metadata.get("source_file")
                 or parent_source
             )
-            if isinstance(item.get("pages"), list):
-                for page in item["pages"]:
+            if "pages" in item:
+                page_list = item["pages"]
+                if not isinstance(page_list, list) or not page_list:
+                    fail(f"'pages' must be a non-empty list, got {page_list!r}")
+                for page in page_list:
                     add(source, page)
-            elif "page" in item:
+                return
+            if "page" in item:
                 add(source, item["page"])
-            elif chunk_id and chunk_id in records_by_id:
-                md = records_by_id[chunk_id]
-                add(md.get("source_file"), md.get("page"))
+                return
+            if chunk_id:
+                if chunk_id not in records_by_id:
+                    fail(f"unknown chunk_id {chunk_id!r}")
+                resolved = records_by_id[chunk_id]
+                add(resolved.get("source_file"), resolved.get("page"))
+                return
+            fail(f"unsupported object entry {item!r}")
+
+        fail(f"unsupported entry {item!r}")
 
     if isinstance(raw_gold, list):
+        if not raw_gold:
+            return pages
         if (
             len(raw_gold) == 2
             and isinstance(raw_gold[0], str)
@@ -121,25 +164,24 @@ def _parse_gold(raw_gold, records_by_id):
         else:
             for item in raw_gold:
                 add_item(item)
-    elif raw_gold:
+    elif raw_gold is None:
+        fail("missing gold field")
+    else:
         add_item(raw_gold)
     return pages
 
 
-def _ranking_pages(results):
-    """Return unique page keys in retrieved rank order (first hit per page)."""
-    pages = []
-    seen = set()
-    for item in results:
-        metadata = item["document"].metadata or {}
-        key = _page_key(
-            metadata.get("source_file") or metadata.get("source"),
-            metadata.get("page"),
-        )
-        if key is not None and key not in seen:
-            seen.add(key)
-            pages.append(key)
-    return pages
+def _result_page_key(item):
+    metadata = item["document"].metadata or {}
+    return _page_key(
+        metadata.get("source_file") or metadata.get("source"),
+        metadata.get("page"),
+    )
+
+
+def _result_page_keys(results):
+    """Raw page key per retrieved chunk, preserving duplicate pages and ranks."""
+    return [_result_page_key(item) for item in results]
 
 
 def recall_at(ranked_pages, gold_pages, k):
@@ -170,13 +212,49 @@ def _self_check():
     assert reciprocal_rank(ranked, set()) is None
     assert recall_at([], gold, 3) == 0.0
     assert reciprocal_rank([], gold) == 0.0
+
+    # Repeated pages before a gold page must consume raw rank slots and MRR
+    # rank positions; deduplicating first would inflate both.
+    repeated = [("a.pdf", 0), ("a.pdf", 0), ("b.pdf", 1), ("c.pdf", 2)]
+    assert recall_at(repeated, {("c.pdf", 2)}, 3) == 0.0
+    assert recall_at(repeated, {("c.pdf", 2)}, 4) == 1.0
+    assert reciprocal_rank(repeated, {("c.pdf", 2)}) == 0.25
+    twice_gold = [("a.pdf", 0), ("a.pdf", 0)]
+    assert recall_at(twice_gold, {("a.pdf", 0), ("b.pdf", 1)}, 2) == 0.5
+
     assert _page_key("dir/File.PDF", "3") == ("file.pdf", 3)
-    assert _parse_gold([["a.pdf", 1]], {}) == {("a.pdf", 1)}
-    assert _parse_gold(["a.pdf:1"], {}) == {("a.pdf", 1)}
-    assert _parse_gold({"source_file": "a.pdf", "page": 1}, {}) == {("a.pdf", 1)}
-    assert _parse_gold(["sha1:x"], {"sha1:x": {"source_file": "a.pdf", "page": 2}}) == {
-        ("a.pdf", 2)
+    assert _parse_gold([["a.pdf", 1]], {}, "q") == {("a.pdf", 1)}
+    assert _parse_gold(["a.pdf:1"], {}, "q") == {("a.pdf", 1)}
+    assert _parse_gold({"source_file": "a.pdf", "page": 1}, {}, "q") == {
+        ("a.pdf", 1)
     }
+    assert _parse_gold(
+        ["sha1:x"], {"sha1:x": {"source_file": "a.pdf", "page": 2}}, "q"
+    ) == {("a.pdf", 2)}
+    assert _parse_gold([], {}, "q") == set()
+    bad_golds = [
+        None,
+        ["not-a-ref"],
+        [["a.pdf"]],
+        [["a.pdf", -1]],
+        [["a.pdf", "x"]],
+        [[None, 1]],
+        [["", 1]],
+        [{}],
+        [{"page": 1}],
+        [{"source_file": "a.pdf"}],
+        [{"source_file": "a.pdf", "page": True}],
+        [{"source_file": "a.pdf", "pages": []}],
+        [{"chunk_id": "sha1:missing"}],
+        ["sha1:missing"],
+    ]
+    for bad in bad_golds:
+        try:
+            _parse_gold(bad, {}, "q")
+        except ValueError as exc:
+            assert "question q" in str(exc)
+        else:
+            raise AssertionError(f"expected ValueError for malformed gold {bad!r}")
 
 
 def _normalize_type(value):
@@ -272,16 +350,16 @@ def _ranking_payload(results):
 def _metrics_for(results, gold_pages):
     metrics = {}
     for method, items in results.items():
-        ranked_pages = _ranking_pages(items)
+        page_keys = _result_page_keys(items)
         method_metrics = {}
         for k in ALL_KS:
             key = f"recall@{k}"
             method_metrics[key] = (
-                recall_at(ranked_pages, gold_pages, k)
+                recall_at(page_keys, gold_pages, k)
                 if k in APPLICABLE_KS[method]
                 else None
             )
-        method_metrics["mrr"] = reciprocal_rank(ranked_pages, gold_pages)
+        method_metrics["mrr"] = reciprocal_rank(page_keys, gold_pages)
         metrics[method] = method_metrics
     return metrics
 
@@ -425,7 +503,11 @@ def main(argv=None):
         query = _query_for(row)
         if not query:
             raise ValueError(f"Question {row.get('id')!r} has no question/retrieval_query")
-        gold_pages = _parse_gold(row.get("gold"), records_by_id)
+        gold_pages = _parse_gold(row.get("gold"), records_by_id, row.get("id"))
+        if not gold_pages and group in {"main", "followup"}:
+            raise ValueError(
+                f"question {row.get('id')}: answerable type {qtype!r} has no gold pages"
+            )
         results, latencies = _retrieve(query)
         metrics = _metrics_for(results, gold_pages)
         per_question.append(

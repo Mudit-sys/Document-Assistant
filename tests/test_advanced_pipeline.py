@@ -193,3 +193,103 @@ def test_advanced_passes_suffix_and_history_to_llm(monkeypatch):
 
     assert "SUFFIX_INSTRUCTION" in calls[0]
     assert "User: earlier question" in calls[0]
+
+
+def test_advanced_captures_full_context_only_when_requested(monkeypatch):
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    full_text = "dense text " * 100
+    reranked_doc = Document(
+        page_content=full_text,
+        metadata={"chunk_id": "sha1:dense", "source_file": "d.pdf", "page": 1, "chat_id": None},
+    )
+    monkeypatch.setattr(
+        retrieval_pipeline,
+        "rerank",
+        lambda query, candidates, top_k: [
+            {
+                "document": reranked_doc,
+                "score": 0.9,
+                "channel": "reranked",
+                "rank": 0,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        advanced,
+        "get_llm",
+        lambda temperature=0: FakeListChatModel(responses=["Answer [C1]."]),
+    )
+    try:
+        captured = advanced.run(
+            {
+                "query": "retrieval",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+                "capture_context": True,
+            }
+        )
+        plain = advanced.run(
+            {
+                "query": "retrieval",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+            }
+        )
+    finally:
+        app_state.brain.reset()
+
+    assert "captured_context" not in plain
+    assert captured["captured_context"] == [
+        {
+            "chunk_id": "sha1:dense",
+            "source_file": "d.pdf",
+            "page": 1,
+            "page_content": full_text,
+        }
+    ]
+
+
+def test_advanced_rerank_k_override_defaults_to_config(monkeypatch):
+    from app import config
+
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    calls = []
+
+    def fake_rerank(query, candidates, top_k):
+        calls.append(top_k)
+        return []
+
+    monkeypatch.setattr(retrieval_pipeline, "rerank", fake_rerank)
+    monkeypatch.setattr(
+        advanced,
+        "get_llm",
+        lambda temperature=0: FakeListChatModel(responses=["Answer"]),
+    )
+    try:
+        advanced.run(
+            {
+                "query": "retrieval",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+            }
+        )
+        advanced.run(
+            {
+                "query": "retrieval",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+                "rerank_k": 3,
+            }
+        )
+    finally:
+        app_state.brain.reset()
+
+    assert calls == [config.RERANK_FINAL_K, 3]

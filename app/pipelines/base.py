@@ -32,6 +32,9 @@ class PipelineRequest(TypedDict, total=False):
     mode: str
     allow_web_fallback: bool
     chat_id: str
+    # Opt-in evaluation-only hooks; public API requests never set these.
+    capture_context: bool
+    rerank_k: int
 
 
 class PipelineResult(TypedDict):
@@ -41,6 +44,19 @@ class PipelineResult(TypedDict):
     trace: list[TraceStep]
     latency_ms: int
     usage: dict
+
+
+def serialize_context(documents) -> list[dict]:
+    """Full-text document context for opt-in evaluation capture."""
+    return [
+        {
+            "chunk_id": document.metadata.get("chunk_id", ""),
+            "source_file": document.metadata.get("source_file", "Unknown Document"),
+            "page": document.metadata.get("page", "?"),
+            "page_content": document.page_content,
+        }
+        for document in documents
+    ]
 
 
 def empty_result(answer: str, **overrides) -> PipelineResult:

@@ -7,7 +7,12 @@ from langchain_core.prompts import PromptTemplate
 
 from app.citations import parse_citations, render_context
 from app.llm import get_llm
-from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
+from app.pipelines.base import (
+    PipelineRequest,
+    PipelineResult,
+    empty_result,
+    serialize_context,
+)
 from app.retrieval.pipeline import retrieve_candidates
 from app.retrieval.scope import normalize_optional_chat_id
 from app.suggestions import split_raw_answer
@@ -44,10 +49,15 @@ def run(request: PipelineRequest) -> PipelineResult:
     chat_id_raw = request.get("chat_id")
     chat_id = normalize_optional_chat_id(chat_id_raw)
 
-    reranked = retrieve_candidates(query, trace=trace, chat_id=chat_id)
-    context, rendered_citations = render_context(
-        [item["document"] for item in reranked]
-    )
+    rerank_k = request.get("rerank_k")
+    if rerank_k is None:
+        reranked = retrieve_candidates(query, trace=trace, chat_id=chat_id)
+    else:
+        reranked = retrieve_candidates(
+            query, trace=trace, chat_id=chat_id, rerank_k=int(rerank_k)
+        )
+    documents = [item["document"] for item in reranked]
+    context, rendered_citations = render_context(documents)
     prompt = PromptTemplate.from_template(PROMPT_TEMPLATE)
     llm = get_llm(temperature=0)
     chain = prompt | llm | StrOutputParser()
@@ -74,7 +84,7 @@ def run(request: PipelineRequest) -> PipelineResult:
     if not citations:
         citations = _public_citations(rendered_citations)
 
-    return empty_result(
+    result = empty_result(
         answer,
         suggestions=suggestions,
         citations=citations,
@@ -82,3 +92,6 @@ def run(request: PipelineRequest) -> PipelineResult:
         latency_ms=int((time.perf_counter() - started) * 1000),
         usage={"llm_calls": 1, "retries": 0},
     )
+    if request.get("capture_context"):
+        result["captured_context"] = serialize_context(documents)
+    return result

@@ -262,6 +262,43 @@ def test_advanced_mode_dispatches_to_advanced_pipeline():
     assert data["mode"] == "advanced"
 
 
+def test_public_chat_never_exposes_or_forwards_capture_context():
+    forwarded = {}
+
+    def fake_pipeline(request):
+        forwarded.update(request)
+        return {
+            "answer": "Advanced answer",
+            "suggestions": [],
+            "citations": [],
+            "trace": [],
+            "latency_ms": 1,
+            "usage": {"llm_calls": 1, "retries": 0},
+            "captured_context": [
+                {"page_content": "SECRET FULL CONTEXT", "source_file": "x.pdf", "page": 1}
+            ],
+        }
+
+    ask_api.PIPELINES["advanced"] = fake_pipeline
+    try:
+        response = client.post(
+            "/api/chat",
+            json={
+                "query": "hello",
+                "mode": "advanced",
+                "chat_id": "test-chat",
+                "capture_context": True,
+            },
+        )
+    finally:
+        ask_api.PIPELINES["advanced"] = ask_api.advanced.run
+
+    assert response.status_code == 200
+    assert "capture_context" not in forwarded
+    assert "captured_context" not in response.json()
+    assert "SECRET FULL CONTEXT" not in response.text
+
+
 def test_web_fallback_clears_document_citations(monkeypatch):
     app_state.brain.rag_chain.invoke.return_value = {
         "answer": "I don't know based on the provided documents.|||Follow up?",

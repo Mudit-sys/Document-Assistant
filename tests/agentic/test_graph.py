@@ -181,6 +181,44 @@ def test_pipeline_run_uses_graph_and_returns_uniform_result(monkeypatch):
     assert result["usage"]["llm_calls"] == 1
 
 
+def test_pipeline_captures_graded_documents_only_when_requested(monkeypatch):
+    graded = Document(
+        page_content="graded evidence text " * 50,
+        metadata={"chunk_id": "sha1:graded", "source_file": "g.pdf", "page": 4},
+    )
+    candidate = Document(
+        page_content="ungraded candidate",
+        metadata={"chunk_id": "sha1:candidate", "source_file": "c.pdf", "page": 1},
+    )
+
+    class FakeGraph:
+        def invoke(self, state):
+            return {
+                **state,
+                "generation": "ok",
+                "suggestions": [],
+                "citations": [],
+                "_llm_calls": 1,
+                "candidates": [candidate],
+                "documents": [graded],
+                "trace": [{"step": "direct", "decision": "smalltalk", "detail": {}}],
+            }
+
+    monkeypatch.setattr(pipeline_module, "get_graph", lambda: FakeGraph())
+    captured = pipeline_module.run({"query": "hi", "capture_context": True})
+    plain = pipeline_module.run({"query": "hi"})
+
+    assert "captured_context" not in plain
+    assert captured["captured_context"] == [
+        {
+            "chunk_id": "sha1:graded",
+            "source_file": "g.pdf",
+            "page": 4,
+            "page_content": graded.page_content,
+        }
+    ]
+
+
 def test_pipeline_returns_error_result_when_graph_build_fails(monkeypatch):
     def fail():
         raise RuntimeError("graph build failed")

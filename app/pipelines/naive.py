@@ -18,7 +18,12 @@ from app.llm import (
     get_llm,
     is_selected_provider_configured,
 )
-from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
+from app.pipelines.base import (
+    PipelineRequest,
+    PipelineResult,
+    empty_result,
+    serialize_context,
+)
 from app.retrieval.scope import normalize_optional_chat_id
 from app.suggestions import split_raw_answer
 
@@ -145,7 +150,7 @@ def run(request: PipelineRequest) -> PipelineResult:
         for doc in response["context"]
     ]
 
-    return empty_result(
+    result = empty_result(
         answer,
         suggestions=suggestions,
         citations=citations,
@@ -160,3 +165,6 @@ def run(request: PipelineRequest) -> PipelineResult:
         latency_ms=int((time.perf_counter() - started) * 1000),
         usage={"llm_calls": 1, "retries": 0},
     )
+    if request.get("capture_context"):
+        result["captured_context"] = serialize_context(response.get("context") or [])
+    return result

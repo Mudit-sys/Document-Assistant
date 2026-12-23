@@ -119,3 +119,53 @@ def test_retriever_receives_raw_query_while_llm_gets_suffixed(monkeypatch):
             assert "answer" in response
     finally:
         app_state.brain.reset()
+
+
+def test_naive_captures_full_context_only_when_requested(monkeypatch):
+    from langchain_core.documents import Document
+
+    full_text = "full context text " * 60
+    document = Document(
+        page_content=full_text,
+        metadata={"chunk_id": "sha1:full", "source_file": "paper.pdf", "page": 7},
+    )
+    fake_chain = MagicMock()
+    fake_chain.invoke.return_value = {
+        "answer": "Grounded answer.",
+        "context": [document],
+    }
+    app_state.brain.rag_chain = fake_chain
+    app_state.brain.vector_store = MagicMock()
+    monkeypatch.setattr(
+        "app.pipelines.naive.create_rag_chain", lambda *args, **kwargs: fake_chain
+    )
+    try:
+        captured = naive.run(
+            {
+                "query": "What is RAG?",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+                "capture_context": True,
+            }
+        )
+        plain = naive.run(
+            {
+                "query": "What is RAG?",
+                "chat_history": "",
+                "language": "English",
+                "chat_id": "eval",
+            }
+        )
+    finally:
+        app_state.brain.reset()
+
+    assert "captured_context" not in plain
+    assert captured["captured_context"] == [
+        {
+            "chunk_id": "sha1:full",
+            "source_file": "paper.pdf",
+            "page": 7,
+            "page_content": full_text,
+        }
+    ]

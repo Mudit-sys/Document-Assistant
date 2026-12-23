@@ -7,7 +7,12 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 
 from app import config
 from app.pipelines.agentic.graph import get_graph
-from app.pipelines.base import PipelineRequest, PipelineResult, empty_result
+from app.pipelines.base import (
+    PipelineRequest,
+    PipelineResult,
+    empty_result,
+    serialize_context,
+)
 from app.retrieval.scope import normalize_optional_chat_id
 
 
@@ -29,6 +34,7 @@ def _usage(state: dict) -> dict:
 def run(request: PipelineRequest) -> PipelineResult:
     started = time.perf_counter()
     cancel_event = threading.Event()
+    capture = bool(request.get("capture_context"))
 
     # Get chat_id from request, handling empty string case
     chat_id_raw = request.get("chat_id")
@@ -57,7 +63,7 @@ def run(request: PipelineRequest) -> PipelineResult:
         future = executor.submit(graph.invoke, state)
         final_state = future.result(timeout=config.AGENT_TOTAL_TIMEOUT_S)
         trace = list(final_state.get("trace", []))
-        return empty_result(
+        result = empty_result(
             final_state.get("generation", ""),
             suggestions=final_state.get("suggestions", []),
             citations=final_state.get("citations", []),
@@ -65,6 +71,11 @@ def run(request: PipelineRequest) -> PipelineResult:
             latency_ms=int((time.perf_counter() - started) * 1000),
             usage=_usage(final_state),
         )
+        if capture:
+            result["captured_context"] = serialize_context(
+                final_state.get("documents", [])
+            )
+        return result
     except FuturesTimeout:
         cancel_event.set()
         if future is not None:
@@ -73,7 +84,7 @@ def run(request: PipelineRequest) -> PipelineResult:
         trace.append(
             {"step": "timeout", "decision": "agent timed out", "detail": {}}
         )
-        return empty_result(
+        result = empty_result(
             "I don't know based on the provided documents.",
             citations=[],
             suggestions=[],
@@ -81,6 +92,9 @@ def run(request: PipelineRequest) -> PipelineResult:
             latency_ms=int((time.perf_counter() - started) * 1000),
             usage=_usage(state),
         )
+        if capture:
+            result["captured_context"] = []
+        return result
     except Exception as exc:
         trace = list(state.get("trace", []))
         trace.append(
@@ -90,7 +104,7 @@ def run(request: PipelineRequest) -> PipelineResult:
                 "detail": {"error": f"{type(exc).__name__}: {exc}"},
             }
         )
-        return empty_result(
+        result = empty_result(
             "I don't know based on the provided documents.",
             citations=[],
             suggestions=[],
@@ -98,6 +112,9 @@ def run(request: PipelineRequest) -> PipelineResult:
             latency_ms=int((time.perf_counter() - started) * 1000),
             usage=_usage(state),
         )
+        if capture:
+            result["captured_context"] = []
+        return result
     finally:
         if executor is not None:
             executor.shutdown(wait=False)
