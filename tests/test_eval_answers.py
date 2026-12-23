@@ -515,8 +515,8 @@ def test_refusal_detection_covers_document_refusals_and_friendly_smalltalk():
     for answer in (
         "The provided documents do not specify the exact number of GPUs.",
         "The provided documents do not mention the repository license.",
-        "The papers do not provide details about the training hardware.",
-        "The source text does not mention a license.",
+        "The provided papers do not provide details about the training hardware.",
+        "The provided source text does not mention a license.",
         "The provided context does not contain information about pricing.",
         "This information is not present in the provided documents.",
         "I cannot determine that from the provided context.",
@@ -540,6 +540,7 @@ def test_refusal_detection_covers_document_refusals_and_friendly_smalltalk():
         "This method does not contain any trainable parameters.",
         "The paper reports no details about optimizer hyperparameters.",
         "The survey provides no information about pricing for that experiment.",
+        "The paper does not provide a formal proof, but it reports empirical gains on the benchmark.",
     ):
         assert judge.is_refusal(answer) is False, answer
 
@@ -607,3 +608,65 @@ def test_refusal_metrics_exclude_smalltalk_and_report_routing_separately():
     )
     wrong_summary = judge.summarize_rows([wrong_unanswerable])["modes"]["advanced"]
     assert wrong_summary["refusal_accuracy"] == 0.0
+
+
+def test_judged_rows_use_judge_refusal_verdict_with_heuristic_fallback():
+    config = judge.load_config()
+    unanswerable = answers.build_row(
+        _question(
+            id="q_unans",
+            type="unanswerable",
+            question="What is the secret GPU count?",
+        ),
+        "advanced",
+        _result(answer="The provided documents do not specify the GPU count."),
+        [_attempt()],
+        10.0,
+    )
+    # Without a judge verdict, the conservative heuristic flags the refusal.
+    heuristic_summary = judge.summarize_rows([unanswerable])["modes"]["advanced"]
+    assert heuristic_summary["refusal_rate"] == 1.0
+    assert heuristic_summary["refusal_accuracy"] == 1.0
+
+    # A judge verdict saying "not a refusal" takes precedence over the heuristic.
+    judge_not_refusal = judge.make_judge_record(
+        unanswerable,
+        {
+            "correctness": 0,
+            "faithfulness": 1,
+            "refusal": False,
+            "rationale": "judge says answered, not refused",
+        },
+        config,
+    )
+    not_refusal_summary = judge.summarize_rows(
+        [unanswerable], judge_records=[judge_not_refusal]
+    )["modes"]["advanced"]
+    assert not_refusal_summary["refusal_rate"] == 0.0
+    assert not_refusal_summary["refusal_accuracy"] == 0.0
+    assert not_refusal_summary["judge_refusal_rate"] == 0.0
+
+    # Conversely, a judge refusal verdict wins over a heuristic non-refusal.
+    answerable = answers.build_row(
+        _question(id="q_main", type="fact"),
+        "advanced",
+        _result(answer="RAG combines retrieval with generation."),
+        [_attempt()],
+        10.0,
+    )
+    judge_refusal = judge.make_judge_record(
+        answerable,
+        {
+            "correctness": 0,
+            "faithfulness": 1,
+            "refusal": True,
+            "rationale": "judge says refusal on answerable question",
+        },
+        config,
+    )
+    refusal_summary = judge.summarize_rows(
+        [answerable], judge_records={"advanced:q_main": judge_refusal}
+    )["modes"]["advanced"]
+    assert refusal_summary["refusal_rate"] == 1.0
+    assert refusal_summary["refusal_accuracy"] == 0.0
+    assert refusal_summary["judge_refusal_rate"] == 1.0

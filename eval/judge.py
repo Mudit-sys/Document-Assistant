@@ -36,7 +36,7 @@ JUDGE_METADATA_KEYS = (
 )
 
 _DOCUMENT_SUBJECT = (
-    r"(?:the )?(?:provided )?"
+    r"(?:the )?provided "
     r"(?:documents?|papers?|context|sources?|(?:source )?text)"
 )
 
@@ -356,6 +356,13 @@ def validate_judge_records(judge_records, expected_judge: dict | None = None):
         )
 
 
+def _matched_refusal(row: dict, record: dict | None) -> bool:
+    """Prefer the judge's refusal verdict; fall back to the heuristic."""
+    if isinstance(record, dict) and isinstance(record.get("refusal"), bool):
+        return record["refusal"]
+    return is_refusal(row.get("answer") or "")
+
+
 def _aggregate(rows, judge_records=None):
     total = len(rows)
     error_counts = {}
@@ -376,8 +383,8 @@ def _aggregate(rows, judge_records=None):
             error_counts[flag] = error_counts.get(flag, 0) + 1
         cit = citation_metrics(row)
         citation_rows.append(cit)
-        answer = row.get("answer") or ""
-        refused = is_refusal(answer)
+        record = _judge_record_for(row, judge_records)
+        refused = _matched_refusal(row, record)
         refusal_flags.append(refused)
         if row.get("group") == "smalltalk":
             smalltalk_routing.append(not refused)
@@ -385,7 +392,6 @@ def _aggregate(rows, judge_records=None):
             refusal_hits.append(refused == _expected_refusal(row))
         latencies.append(row.get("total_wall_latency_ms"))
 
-        record = _judge_record_for(row, judge_records)
         if record:
             if "correctness" in record and "faithfulness" in record:
                 judge_pairs.append(
