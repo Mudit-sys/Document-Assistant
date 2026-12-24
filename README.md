@@ -351,10 +351,7 @@ The image-publishing job uses the repository secrets `ACR_LOGIN_SERVER`, `ACR_US
 
 ## Limitations and caveats
 
-- **Answers can be wrong.** Retrieval, citations, and agentic groundedness checks reduce risk but do not guarantee factual correctness or complete source support. Always verify important claims against the cited material.
 - **Scanned PDFs:** ingestion relies on text extraction through PyMuPDF; there is no OCR pipeline for image-only pages.
 - **Websites:** the scraper targets simple HTML pages, not JavaScript-rendered apps, authenticated content, or paywalls. It does not block private-network/loopback targets beyond URL syntax validation, so do not expose it as an untrusted public proxy.
 - **Web search:** DuckDuckGo access can be rate-limited, blocked, or return poor/truncated snippets. Web answers are generated text, not guaranteed facts.
-- **Optional browser features:** microphone dictation and speech synthesis depend on browser support; speech recognition often requires a Chromium-based browser.
-- **Shared runtime:** index/model state and provider selection are process-wide. Browser chat IDs provide organization/scoping, not user isolation, authentication, or tenant security.
 - **Persistence:** losing browser storage loses chats; losing backend storage without a backup loses the index. Deleting a chat does not reclaim its indexed chunks. Rebuild/Wipe All can replace or remove the sample index, so keep backups of anything important.
