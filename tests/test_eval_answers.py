@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from eval import answers, judge
+from eval import answers, judge, judge_runner
 
 
 def _question(**overrides):
@@ -689,3 +689,50 @@ def test_judged_rows_use_judge_refusal_verdict_with_heuristic_fallback():
     assert refusal_summary["refusal_rate"] == 1.0
     assert refusal_summary["refusal_accuracy"] == 0.0
     assert refusal_summary["judge_refusal_rate"] == 1.0
+
+
+def test_judge_runner_uses_gpt_oss_20b_token_budget_and_resumes(tmp_path):
+    config = judge_runner.judge_config()
+    assert config["model"] == "openai/gpt-oss-20b"
+    assert config["prompt_version"] == "answer-judge-v1-gpt-oss-20b"
+    assert config["max_tokens"] >= 1024
+
+    row = answers.build_row(
+        _question(), "advanced", _result(), [_attempt()], 12.5
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "answers.jsonl").write_text(
+        json.dumps(row) + "\n", encoding="utf-8"
+    )
+    calls = []
+
+    class Response:
+        content = json.dumps(
+            {
+                "correctness": 1,
+                "faithfulness": 1,
+                "refusal": False,
+                "rationale": "ok",
+            }
+        )
+        response_metadata = {"finish_reason": "stop"}
+
+    class FakeLLM:
+        def invoke(self, prompt):
+            calls.append(prompt)
+            return Response()
+
+    summary = judge_runner.run_judge(run_dir, config=config, llm=FakeLLM())
+    assert len(calls) == 1
+    records = judge_runner._load_existing_records(
+        run_dir / "judge_records.jsonl"
+    )
+    assert len(records) == 1
+    assert records[0]["judge"]["model"] == "openai/gpt-oss-20b"
+    assert records[0]["judge"]["max_tokens"] == config["max_tokens"]
+    assert summary["modes"]["advanced"]["correctness"] == 1.0
+
+    resumed = judge_runner.run_judge(run_dir, config=config, llm=FakeLLM())
+    assert len(calls) == 1
+    assert resumed["modes"]["advanced"]["faithfulness"] == 1.0
