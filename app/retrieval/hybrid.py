@@ -23,19 +23,24 @@ def reciprocal_rank_fusion(
     sparse: list[ScoredDocument],
     k: int = 60,
     top_n: int = config.RETRIEVAL_TOP_N,
+    *,
+    dense_weight: float = 1.0,
+    sparse_weight: float = 1.0,
 ) -> list[ScoredDocument]:
-    """Fuse dense and sparse rankings with reciprocal rank fusion."""
+    """Fuse dense and sparse rankings with weighted reciprocal rank fusion."""
     scores: dict[str, float] = {}
     documents: dict[str, object] = {}
 
-    for channel in (dense, sparse):
+    for channel, weight in ((dense, dense_weight), (sparse, sparse_weight)):
         seen = set()
         for item in sorted(channel, key=lambda entry: entry["rank"]):
             key = _doc_key(item)
             if key in seen:
                 continue
             seen.add(key)
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + item["rank"] + 1)
+            scores[key] = scores.get(key, 0.0) + float(weight) / (
+                k + item["rank"] + 1
+            )
             documents.setdefault(key, item["document"])
 
     fused = [

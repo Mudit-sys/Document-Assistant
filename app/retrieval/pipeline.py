@@ -60,7 +60,13 @@ def retrieve_candidates(
         sparse = []
 
     fused_started = time.perf_counter()
-    fused = reciprocal_rank_fusion(dense, sparse, top_n=dense_k)
+    fused = reciprocal_rank_fusion(
+        dense,
+        sparse,
+        top_n=dense_k,
+        dense_weight=config.DENSE_WEIGHT,
+        sparse_weight=config.SPARSE_WEIGHT,
+    )
 
     rerank_started = time.perf_counter()
     rerank_error = None
