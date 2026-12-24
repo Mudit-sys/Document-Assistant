@@ -80,6 +80,8 @@ RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 # Retrieval (Phase 2 defaults)
 RETRIEVAL_TOP_N = int(os.getenv("RETRIEVAL_TOP_N", "20"))
 RERANK_FINAL_K = int(os.getenv("RERANK_FINAL_K", "8"))
+DENSE_WEIGHT = 1.0
+SPARSE_WEIGHT = 2.0
 
 # Agentic guardrails (Phase 3)
 # Retrieval passes: 1 initial attempt + up to AGENT_MAX_RETRIEVAL retries (3 total).

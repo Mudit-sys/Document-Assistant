@@ -253,6 +253,41 @@ def test_advanced_captures_full_context_only_when_requested(monkeypatch):
     ]
 
 
+def test_retrieval_pipeline_passes_configured_rrf_weights(monkeypatch):
+    from app import config
+
+    app_state.brain.reset()
+    app_state.brain.vector_store = FakeStore()
+    app_state.brain.docstore = _docstore()
+    captured = {}
+
+    def fake_rrf(dense, sparse, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr(retrieval_pipeline, "reciprocal_rank_fusion", fake_rrf)
+    monkeypatch.setattr(
+        retrieval_pipeline,
+        "rerank",
+        lambda query, candidates, top_k: [],
+    )
+    trace = []
+    try:
+        result = retrieval_pipeline.retrieve_candidates(
+            "retrieval",
+            trace=trace,
+            chat_id="eval",
+        )
+    finally:
+        app_state.brain.reset()
+
+    assert result == []
+    assert captured["dense_weight"] == config.DENSE_WEIGHT == 1.0
+    assert captured["sparse_weight"] == config.SPARSE_WEIGHT == 2.0
+    rrf_step = next(step for step in trace if step["step"] == "rrf")
+    assert rrf_step["detail"] == {"k": 60}
+
+
 def test_advanced_rerank_k_override_defaults_to_config(monkeypatch):
     from app import config
 

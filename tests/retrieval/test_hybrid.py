@@ -38,6 +38,30 @@ def test_rrf_merges_shared_docs_and_orders_by_combined_score():
     assert fused[0]["score"] > fused[1]["score"] > fused[2]["score"]
 
 
+def test_rrf_sparse_weight_changes_ordering():
+    dense = [_scored("A", "a", 0, "dense")]
+    sparse = [_scored("B", "b", 0, "sparse")]
+
+    default_fused = reciprocal_rank_fusion(dense, sparse)
+    weighted_fused = reciprocal_rank_fusion(
+        dense,
+        sparse,
+        dense_weight=1.0,
+        sparse_weight=2.0,
+    )
+
+    assert [item["document"].metadata["chunk_id"] for item in default_fused] == [
+        "A",
+        "B",
+    ]
+    assert [item["document"].metadata["chunk_id"] for item in weighted_fused] == [
+        "B",
+        "A",
+    ]
+    assert weighted_fused[0]["score"] == pytest.approx(2 / 61)
+    assert weighted_fused[1]["score"] == pytest.approx(1 / 61)
+
+
 def test_rrf_does_not_double_count_duplicates_within_one_list():
     dense = [
         _scored("A", "a", 0, "dense"),
